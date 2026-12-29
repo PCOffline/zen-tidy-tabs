@@ -3,22 +3,8 @@ name: Quality
 on:
   push:
     branches: [main]
-    paths:
-      - "index.uc.js"
-      - "tests/**"
-      - "package.json"
-      - "package-lock.json"
-      - "biome.json"
-      - ".github/workflows/quality.yml"
+  # No branch filter: a pull request stacked on another branch is checked too.
   pull_request:
-    branches: [main]
-    paths:
-      - "index.uc.js"
-      - "tests/**"
-      - "package.json"
-      - "package-lock.json"
-      - "biome.json"
-      - ".github/workflows/quality.yml"
 
 permissions:
   contents: read
@@ -29,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint-and-typecheck:
-    name: Lint & type-check
+  check:
+    name: Check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -46,11 +32,8 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Lint (Biome)
-        run: npm run lint
+      - name: Lint, typecheck, unit tests, build
+        run: npm run check
 
-      - name: Lint product script (Biome)
-        run: npm run lint:script
-
-      - name: Type-check (tsc)
-        run: npm run typecheck
+      - name: The committed bundle matches src/
+        run: git diff --exit-code --stat index.uc.js

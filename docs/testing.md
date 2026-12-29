@@ -1,67 +1,69 @@
-# Running the tests
+# Testing
 
-Zen Tidy Tabs ships an end-to-end test suite that drives a real Zen browser
-through [Playwright](https://playwright.dev/)'s runner and a Selenium WebDriver
-(`geckodriver`) connection in Zen's privileged **chrome** context. The tests
-verify the clauses in [`SPEC.md`](./SPEC.md) — see the `Verified by:` line on each
-clause.
+The tests verify the clauses in [`SPEC.md`](./SPEC.md); each clause names its tests on a
+`Verified by` line, and a unit test checks that those names exist. There are two tiers
+([why](./adr/0002-two-test-tiers.md)):
 
-All commands below are run from the **repository root** (the npm scripts `cd`
-into `tests/` internally).
+| Tier | Where | Covers | Needs |
+|---|---|---|---|
+| Unit | `tests/unit/*.test.ts` | Rules: plans, prompts, URLs, colours, API failures | Node |
+| E2E | `tests/specs/*.spec.ts` | Everything in the sidebar | Zen |
 
-## Prerequisites
+If a test can be a unit test, make it one.
 
-- **Node.js ≥ 24** (see `engines` in `package.json`).
-- A local **Zen Browser** install (the suite launches the real browser).
-- Install dependencies once:
+## Setup
 
-  ```sh
-  npm ci
-  ```
+- Node.js 24 or later, then `npm ci`.
+- For E2E, an installed [Zen Browser](https://zen-browser.app/), with `ZEN_BINARY` set to its
+  executable. `geckodriver` is downloaded on first use into `tests/.geckodriver`.
 
-`geckodriver` is provisioned automatically: the harness downloads it on first run
-into a project-local cache (`tests/.geckodriver`) and reuses it thereafter. No
-global install is needed.
+Without a display (a container, CI), prefix the headed commands with `xvfb-run -a`.
 
-## npm scripts
+## Commands
 
-| Script | What it does |
+Run these from the repository root.
+
+| Command | What it does |
 |---|---|
-| `npm test` | Run the suite **headless** (`ZEN_HEADLESS=1`). |
-| `npm run test:headful` | Run the suite **headed** (a visible Zen window). This is what CI runs; some specs that need real pointer/keyboard input only assert fully when headed. |
-| `npm run inspect` | Launch a headed Zen with the script injected and some sample tabs/groups, then keep it open for manual poking (`tests/manual/`). |
-| `npm run report` | Open the last Playwright HTML report. |
-| `npm run typecheck` | Type-check the test sources (`tsc --noEmit`). |
-| `npm run lint` | Lint/format-check the test sources with Biome. |
-| `npm run lint:script` | Lint/format-check the product file `index.uc.js`. |
-| `npm run format` / `npm run format:script` | Auto-format the tests / `index.uc.js`. |
+| `npm run check` | Lint, typecheck, unit tests and build: what CI's Quality job runs |
+| `npm run test:unit` | Unit tests |
+| `npm run test:e2e` | Build, then E2E headless. Specs that need real input skip themselves |
+| `npm run test:headful` | Build, then E2E with a visible window: what CI runs |
+| `npm test` | Unit tests, then E2E headless |
+| `npm run inspect` | Open a Zen with the script and sample tabs, for trying things by hand |
+| `npm run report` | Open the last E2E report |
 
-Run a single spec or test by passing Playwright args, e.g.:
+E2E runs the built `index.uc.js`, so when you call Playwright yourself, build first:
 
 ```sh
-cd tests && npx playwright test specs/tidy-run.spec.ts
-cd tests && npx playwright test -g "notifies success"
+npm run build && cd tests && npx playwright test specs/tidy-run.spec.ts
+npm run build && cd tests && npx playwright test -g "notifies success"
 ```
 
 ## Environment variables
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `ZEN_BINARY` | `C:\Program Files\Zen Browser\zen.exe` | Absolute path to the Zen executable. **Set this** if Zen is installed elsewhere (e.g. on Linux/macOS, or a non-default Windows location). |
-| `ZEN_HEADLESS` | unset | `1` runs Zen headless. `npm test` sets it; `npm run test:headful` leaves it unset. |
-| `GECKODRIVER_PATH` | unset | Absolute path to an existing `geckodriver` binary, to skip the automatic download. |
-| `ZEN_TIDY_API_KEY` | unset | A real OpenRouter key for the **manual** `npm run inspect` session, to exercise the live LLM flow. The automated specs **don't** need it — they stub the network and pre-seed a dummy key. |
-| `CI` | unset | Set by CI. The Playwright config reads it to pin workers to 1, forbid `test.only`, and enable retries. |
+| Variable | Purpose |
+|---|---|
+| `ZEN_BINARY` | Path to Zen. Defaults to `C:\Program Files\Zen Browser\zen.exe` |
+| `ZEN_HEADLESS` | `1` runs headless; `npm run test:e2e` sets it |
+| `GECKODRIVER_PATH` | A `geckodriver` to use instead of downloading one (0.37 or later) |
+| `ZEN_TIDY_API_KEY` | A real OpenRouter key, for `npm run inspect` only |
 
-The OpenRouter network call is **stubbed** in every automated spec, so the suite
-is deterministic and offline — you don't need a real API key to run it.
+No automated test reaches the network: the model is a stub of the window's `fetch`.
 
-## How the browser is provisioned
+## Writing an E2E test
 
-- **Locally:** install Zen yourself and point `ZEN_BINARY` at it (or rely on the
-  default Windows path). `geckodriver` is downloaded automatically on first run.
-- **In CI** (`.github/workflows/tests.yml`): the workflow runs the matrix on
-  Ubuntu, Windows, and macOS with Node 24, downloads the latest Zen release into a
-  cached `.zen-browser/` directory, exports `ZEN_BINARY`, caches
-  `tests/.geckodriver`, and runs `npm run test:headful` (Linux runs headed under
-  `xvfb`).
+A spec receives `zen`, a running Zen that is reset before every test. Its parts are page
+objects from `tests/src/pages/`:
+
+```ts
+test("…", async ({ zen }) => {
+  await zen.tabs.open(4);
+  const outcome = await zen.tidy({ groups: [{ name: "Work", tabs: [0, 1, 2, 3] }] });
+  expect(outcome).toBe("Sorted 4 tabs into 1 groups.");
+  expect(await zen.groups.labels()).toEqual(["Work"]);
+});
+```
+
+`reset()` in `tests/src/zen-driver.ts` lists what is undone between tests. If a test changes
+anything else, extend `reset()` rather than cleaning up in the spec.

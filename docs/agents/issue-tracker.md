@@ -20,3 +20,20 @@ Create a GitHub issue.
 ## When a skill says "fetch the relevant ticket"
 
 Run `gh issue view <number> --comments`.
+
+## Triage labels
+
+The `triage` skill gives every issue one category label and one state label:
+
+- **Category**: `bug`, `enhancement` or `documentation`.
+- **State**: `needs-triage` (not yet assessed), `needs-info` (waiting for the reporter),
+  `ready-for-agent` (specified well enough to build unattended), `ready-for-human` (needs a
+  person's judgement), `wontfix`.
+
+An issue that asks for a product decision matches an `OQ-*` entry in `docs/SPEC.md`. Close
+both together.
+
+## Pull requests
+
+Base pull requests on `main`. If work has to be stacked, merge from the bottom up: a squash
+merge below leaves the branches above holding the unsquashed commits.

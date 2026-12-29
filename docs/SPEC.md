@@ -8,7 +8,7 @@ browser, `tests/specs/*.spec.ts` for everything a real Zen has to show.
 > [!IMPORTANT]
 > **Change protocol.** A behaviour does not exist until it is written here, and a
 > test must not assert anything that is not written here. Any change to behaviour
-> flows **SPEC → tests → code**, in that order, in the same change. See
+> flows **SPEC → tests → `src/`**, in that order, in the same change. See
 > [`.agents/skills/spec-sync/SKILL.md`](../.agents/skills/spec-sync/SKILL.md).
 
 Each clause carries:
@@ -17,9 +17,7 @@ Each clause carries:
 - a **Verified by** line naming the test(s) that prove it, or `Unverified` if no
   automated test covers it yet (these are gaps, not permission to skip the SPEC).
 
-Terminology follows the codebase: the **Tidy control** is the "🧹 Tidy" button; a
-**group badge** (or label) is a native Zen `tab-group` label; **inline edit** is the
-in-place HTML input the script swaps in for the badge.
+Terms are defined in [`CONTEXT.md`](../CONTEXT.md).
 
 ---
 
@@ -475,3 +473,12 @@ never left silently divergent.
   position/colour only when the planned name matches its current name. If the model renames
   an otherwise-stable group, it is rebuilt and may move. Decide whether this is acceptable
   or whether reconciliation should match groups by membership as well as name.
+
+- **OQ-2 — Split views don't survive a tidy.** Zen keeps the tabs of a split view in an
+  unnamed `tab-group` of its own (`split-view-group`). A tidy treats their tabs like any
+  others, which dissolves that group while the tabs still count as split. Decide whether a
+  split view is left out of a tidy or moves as one unit.
+
+- **OQ-3 — Leaving the workspace discards a run.** A run applies its plan to the active
+  workspace, so switching workspaces before the model answers makes it fail (TIDY-10).
+  Decide whether a run should finish in the workspace it started in.
