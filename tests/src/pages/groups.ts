@@ -117,7 +117,7 @@ export class GroupsPage {
       }
       // Zen caches the sidebar's items, and would put the next tab beside a
       // group that is gone.
-      gBrowser.tabContainer._invalidateCachedTabs();
+      gBrowser.tabContainer._invalidateCachedTabs?.();
     });
   }
 

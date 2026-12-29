@@ -44,8 +44,10 @@ in-place HTML input the script swaps in for the badge.
   _Verified by: `tidying.spec.ts › tidying the tabs actually works` (clicks the real control)._
 
 - **CONTROL-4** — While a run is in progress the control shows `↻ Tidying…` and is
-  non-interactive (`pointer-events: none`); both revert when the run ends.
-  _Verified by: `tidy-run.spec.ts › the control shows a busy state while a run is in progress`._
+  non-interactive (`pointer-events: none`); both revert when the run ends. This holds in
+  whichever workspace the control is in, also after it moves (CONTROL-7).
+  _Verified by: `tidy-run.spec.ts › the control shows a busy state while a run is in progress`
+  and `workspace.spec.ts › the control stays busy when it moves to another workspace`._
 
 - **CONTROL-5** — **Right-click** on the Tidy control opens the Settings modal (§5) and
   suppresses the native context menu.
@@ -140,18 +142,24 @@ in-place HTML input the script swaps in for the badge.
   emptied pre-existing groups are removed synchronously as the new layout is built.
   _Verified by: `tidying.spec.ts › re-tidying never paints the old groups beneath the new ones`._
 
-- **TIDY-10** — On full success the run notifies how many tabs were sorted into how many
-  groups (the group count is the number actually **realized** — reused in place or newly
-  created — not the number requested). When some groups are realized but others fail to
-  be created, the run notifies the partial outcome — how many groups were realized and how
-  many failed — as an error, without claiming every source tab was sorted (tabs from a
-  group that failed to be created may remain where they were). When no group is realized
-  at all, the run notifies failure. A `gBrowser.addTabGroup` call that returns a falsy
-  value counts as a failed creation, exactly like one that throws.
+- **TIDY-10** — **Every run ends in one truthful notification.**
+  - Full success: how many tabs were sorted into how many groups. Both numbers count what
+    **happened** (tabs now in a planned group; groups reused in place or newly created), not
+    what was requested.
+  - Some groups realized, others not created: the partial outcome — how many of each — as an
+    error, without claiming every source tab was sorted (tabs from a group that failed to be
+    created may remain where they were).
+  - No group realized: failure. This includes the case where every tab was closed or left the
+    active workspace while the model was working.
+
+  A `gBrowser.addTabGroup` call that returns a falsy value counts as a failed creation,
+  exactly like one that throws.
   _Verified by: `tidy-run.spec.ts › notifies success with the tab and group counts`,
+  `› counts only the tabs that were still there to sort`,
   `› notifies failure when the model call fails`,
-  `› notifies failure when group creation silently fails`, and
-  `› notifies partial outcome when some groups fail to create`._
+  `› notifies failure when group creation silently fails`,
+  `› notifies partial outcome when some groups fail to create`, and
+  `workspace.spec.ts › a run whose workspace was left fails truthfully`._
 
 - **TIDY-11** — Eligible tabs are collected from the **active workspace only**: a tab that
   belongs to another workspace is never collected, even if it is otherwise eligible.
@@ -337,6 +345,11 @@ in-place HTML input the script swaps in for the badge.
   to Zen's native handler if Zen fixes it.
   _Verified by: `group-badge.spec.ts › the native panel's Ungroup tabs action ungroups the group and keeps its tabs`._
 
+- **PANEL-5** — **The panel stays open until it is dismissed.** Removing another group, by a
+  tidy or by the empty-group sweep, does not close it. Removing the group it is open on does.
+  _Verified by: `group-badge.spec.ts › the native panel survives the removal of another group`
+  and `› the native panel closes with its group`._
+
 ---
 
 ## 5. Settings modal (right-click the Tidy control)
@@ -418,19 +431,24 @@ All settings live under `about:config` and are editable both there and via the m
   user is mid inline-rename on it.
   _Verified by: `empty-group.spec.ts › a group whose tabs all close is dissolved automatically`._
 
+- **LIFECYCLE-2** — **Removing a group never costs a tab.** A tab opened at any moment after a
+  group is removed lands in the sidebar, even immediately after. (Zen caches the sidebar's
+  items and would otherwise insert the tab beside the group that is gone.)
+  _Verified by: `empty-group.spec.ts › a tab opened right after a group is removed isn't lost`._
+
 ---
 
 ## 9. Script lifecycle
 
 - **RELOAD-1** — **Re-evaluation replaces the previous load cleanly.** The script is designed
-  to be re-evaluated in the same window. On re-eval it tears down the previous load before
-  binding the new one: the group-label editor re-binds its listeners and clears any stray
-  inline rename left open by the prior load (the `<input>`, the hidden native label, and the
-  `:root.zen-tidy-tabs-editing` window-drag override from BADGE-7), and the long-lived window
-  watchers (the Clear-twin hover watcher, the workspace-change watcher, and the empty-group
-  mutation observer) are removed and re-installed rather than duplicated, so exactly one of
-  each runs against the current load.
-  _Verified by: `reeval.spec.ts › re-evaluating the script clears a stray inline rename`._
+  to be re-evaluated in the same window. Before the new load starts, the previous one undoes
+  everything it left there: its listeners, observers and timers, its Tidy control, an open
+  settings modal, and an open inline rename (the `<input>`, the hidden native label, and the
+  `:root.zen-tidy-tabs-editing` window-drag override from BADGE-7). Exactly one of each then
+  runs, against the current load.
+  _Verified by: `reeval.spec.ts › re-evaluating the script clears a stray inline rename`,
+  `› re-evaluating the script replaces the control`, and
+  `› re-evaluating the script closes the settings modal`._
 
 ---
 

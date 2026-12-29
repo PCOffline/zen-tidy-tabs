@@ -19,17 +19,25 @@ interface ControlHandlers {
 }
 
 let handlers: ControlHandlers | undefined;
+let isBusy = false;
 let followingWorkspaces = false;
 
 const currentControl = (): HTMLElement | null =>
   doc.getElementById(CONFIG.ui.controlId);
 
+/** Applied to every control built, as a move rebuilds it (CONTROL-4). */
+const showState = (el: HTMLElement): void => {
+  const label = isBusy ? CONFIG.ui.busyLabel : CONFIG.ui.label;
+  el.textContent = label;
+  el.setAttribute("label", label);
+  el.style.pointerEvents = isBusy ? "none" : "";
+};
+
 /** A twin copies Clear's element type and classes to inherit Zen's styling. */
 const buildControl = (clear: Element | null): HTMLElement => {
   const el = doc.createElement(clear?.tagName ?? "span");
   el.id = CONFIG.ui.controlId;
-  el.textContent = CONFIG.ui.label;
-  el.setAttribute("label", CONFIG.ui.label);
+  showState(el);
   el.setAttribute("tooltiptext", CONFIG.ui.tooltip);
   el.title = CONFIG.ui.tooltip;
   if (clear) {
@@ -150,12 +158,9 @@ export const installControl = (controlHandlers: ControlHandlers): void => {
 
 /** Show whether a run is in progress (CONTROL-4). */
 export const setBusy = (busy: boolean): void => {
+  isBusy = busy;
   const el = currentControl();
-  if (!el) {
-    return;
+  if (el) {
+    showState(el);
   }
-  const label = busy ? CONFIG.ui.busyLabel : CONFIG.ui.label;
-  el.textContent = label;
-  el.setAttribute("label", label);
-  el.style.pointerEvents = busy ? "none" : "";
 };

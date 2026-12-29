@@ -34,16 +34,21 @@ const tidy = async (tabs: ZenTab[], apiKey: string): Promise<void> => {
     plan.map((group) => `${group.name}(${group.tabs.length})`).join(", "),
   );
 
-  const { realized, failed } = applyPlan(plan);
+  const { realized, failed, sorted } = applyPlan(plan);
   sweepEmptyGroupsSoon();
-  if (failed === 0) {
-    notify(`Sorted ${tabs.length} tabs into ${realized} groups.`);
-  } else if (realized > 0) {
+  if (realized === 0) {
+    throw new Error(
+      failed > 0
+        ? "no groups could be created."
+        : "the tabs were closed or left this workspace during the run.",
+    );
+  }
+  if (failed > 0) {
     notify(`Tidied into ${realized} groups; ${failed} could not be created.`, {
       isError: true,
     });
   } else {
-    throw new Error("no groups could be created.");
+    notify(`Sorted ${sorted} tabs into ${realized} groups.`);
   }
 };
 

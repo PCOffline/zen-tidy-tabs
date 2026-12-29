@@ -75,6 +75,33 @@ test.describe("Tidy run", () => {
   });
 
   // TIDY-10
+  test("counts only the tabs that were still there to sort", async ({
+    zen,
+  }) => {
+    await zen.tabs.open(5);
+    await zen.model.replyWith(
+      {
+        groups: [
+          { name: "Gone", tabs: [0, 1] },
+          { name: "Left", tabs: [2, 3, 4] },
+        ],
+      },
+      { hold: true },
+    );
+    await zen.control.click();
+    await zen.model.waitForCall();
+    await zen.chrome.exec(() => {
+      for (const tab of window.zenTidyTabs.collect().slice(0, 2)) {
+        gBrowser.removeTab(tab, { animate: false });
+      }
+    });
+    await zen.model.release();
+
+    expect(await zen.waitForOutcome()).toBe("Sorted 3 tabs into 1 groups.");
+    expect(await zen.groups.labels()).toEqual(["Left"]);
+  });
+
+  // TIDY-10
   test("notifies failure when the model call fails", async ({ zen }) => {
     await zen.tabs.open(4);
     await zen.model.failWith(500, "boom");

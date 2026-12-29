@@ -16,9 +16,12 @@ import { isAlive } from "./tabs.ts";
 
 /** What became of a plan (TIDY-10). Groups left without live tabs count as neither. */
 export interface PlanOutcome {
-  /** Reused in place or newly created. */
+  /** Groups reused in place or newly created. */
   realized: number;
+  /** Groups that could not be created. */
   failed: number;
+  /** Tabs now in the group the plan gave them. */
+  sorted: number;
 }
 
 const hasLiveTabs = (group: ZenTabGroup): boolean =>
@@ -34,15 +37,18 @@ const detach = (tabs: ZenTab[]): void => {
   }
 };
 
+/**
+ * Take an empty group out of the sidebar. Not `gBrowser.removeTabGroup`: that
+ * closes the native panel whichever group it is open on (PANEL-5).
+ */
 const removeGroup = (group: ZenTabGroup): void => {
-  try {
-    gBrowser.removeTabGroup(group);
-  } catch (e) {
-    Log.groups.debug("removeTabGroup failed; removing the element.", e);
+  const menu = gBrowser.tabGroupMenu;
+  if (menu?.activeGroup === group) {
+    menu.close();
   }
-  if (group.isConnected) {
-    group.remove();
-  }
+  group.remove();
+  // Zen would insert the next tab beside its cached copy (LIFECYCLE-2).
+  gBrowser.tabContainer._invalidateCachedTabs?.();
 };
 
 /**
@@ -68,7 +74,11 @@ const labelGroup = (group: ZenTabGroup, name: string, color: string): void => {
   }
 };
 
-const createGroup = (name: string, tabs: ZenTab[], color: string): boolean => {
+const createGroup = (
+  name: string,
+  tabs: ZenTab[],
+  color: string,
+): ZenTabGroup | null => {
   detach(tabs.filter((tab) => tab.group));
 
   // Zen builds differ in which option shapes they accept; some return null
@@ -83,14 +93,14 @@ const createGroup = (name: string, tabs: ZenTab[], color: string): boolean => {
       const group = gBrowser.addTabGroup(tabs, options);
       if (group) {
         labelGroup(group, name, color);
-        return true;
+        return group;
       }
     } catch (e) {
       Log.groups.debug(`addTabGroup attempt failed for "${name}".`, e);
     }
   }
   Log.groups.error(`Could not create "${name}" (${tabs.length} tab(s)).`);
-  return false;
+  return null;
 };
 
 const joinGroup = (group: ZenTabGroup, tabs: ZenTab[]): void => {
@@ -151,17 +161,19 @@ export const applyPlan = (plan: PlannedGroup<ZenTab>[]): PlanOutcome => {
     CONFIG.grouping.colors,
     [...kept.values()].map(getGroupColor),
   );
-  const outcome: PlanOutcome = { realized: 0, failed: 0 };
+  const outcome: PlanOutcome = { realized: 0, failed: 0, sorted: 0 };
   for (const { name, key, tabs } of live) {
-    const group = kept.get(key);
-    if (group) {
+    const reused = kept.get(key);
+    if (reused) {
       joinGroup(
-        group,
-        tabs.filter((tab) => tab.group !== group),
+        reused,
+        tabs.filter((tab) => tab.group !== reused),
       );
+    }
+    const group = reused ?? createGroup(name, tabs, nextColor());
+    if (group) {
       outcome.realized++;
-    } else if (createGroup(name, tabs, nextColor())) {
-      outcome.realized++;
+      outcome.sorted += tabs.filter((tab) => tab.group === group).length;
     } else {
       outcome.failed++;
     }

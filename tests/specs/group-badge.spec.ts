@@ -150,6 +150,39 @@ test.describe("Group badge editing", () => {
     expect(await zen.tabs.eligibleCount()).toBe(eligibleBefore);
   });
 
+  // PANEL-5: with the panel open on Keep, a re-tidy dissolves another group.
+  test("the native panel survives the removal of another group", async ({
+    zen,
+  }) => {
+    await zen.groups.create("Keep", "blue", 2);
+    await zen.groups.create("Drop", "red", 2);
+    await zen.badge.rightClick("Keep");
+    await zen.panel.waitForOpen();
+
+    await zen.model.replyWith({
+      groups: [{ name: "Keep", tabs: [0, 1, 2, 3] }],
+    });
+    await zen.chrome.exec(() => window.zenTidyTabs.run());
+
+    expect(await zen.groups.labels()).toEqual(["Keep"]);
+    expect(await zen.panel.isOpen()).toBe(true);
+  });
+
+  test("the native panel closes with its group", async ({ zen }) => {
+    await zen.groups.create("Drop", "red", 3);
+    await zen.badge.rightClick("Drop");
+    await zen.panel.waitForOpen();
+
+    await zen.model.replyWith({ groups: [{ name: "New", tabs: [0, 1, 2] }] });
+    await zen.chrome.exec(() => window.zenTidyTabs.run());
+
+    expect(await zen.groups.labels()).toEqual(["New"]);
+    await zen.chrome.waitUntil(
+      async () => !(await zen.panel.isOpen()),
+      "the panel stayed open on a group that is gone",
+    );
+  });
+
   // ---- durability: rapid and erratic gestures ------------------------------
 
   test("spam left-clicks keep the badge inline and never open the panel", async ({

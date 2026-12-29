@@ -71,7 +71,7 @@ interface ZenBrowser {
   tabContainer: {
     /** The sidebar's groups and tabs, cached. */
     dragAndDropElements: Element[];
-    _invalidateCachedTabs(): void;
+    _invalidateCachedTabs?(): void;
   };
   tabGroupMenu?: ZenTabGroupMenu | null;
   addTrustedTab(url: string): ZenTab;
@@ -79,7 +79,6 @@ interface ZenBrowser {
   removeTab(tab: ZenTab, options?: { animate?: boolean }): void;
   pinTab(tab: ZenTab): void;
   addTabGroup(tabs: ZenTab[], options?: AddTabGroupOptions): ZenTabGroup | null;
-  removeTabGroup(group: ZenTabGroup): void;
   ungroupTab(tab: ZenTab): void;
   getNotificationBox(): ZenNotificationBox;
 }
