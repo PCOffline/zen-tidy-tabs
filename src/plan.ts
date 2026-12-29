@@ -12,6 +12,9 @@ const OTHER = "Other";
 export const normalizeName = (name: string): string =>
   name.trim().toLowerCase();
 
+export const isOther = (name: string): boolean =>
+  normalizeName(name) === normalizeName(OTHER);
+
 /** Parse the reply, tolerating code fences and prose around the object. */
 const parseReply = (text: string): unknown => {
   const attempts = [text, text.match(/\{[\s\S]*\}/)?.[0]];

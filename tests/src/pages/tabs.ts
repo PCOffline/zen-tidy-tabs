@@ -66,6 +66,29 @@ export class TabsPage {
     });
   }
 
+  /** Put the first `n` eligible tabs in a split view. */
+  async split(n: number): Promise<void> {
+    await this.chrome.exec((count: number) => {
+      const tabs = window.zenTidyTabs.collect(true).slice(0, count);
+      window.gZenViewSplitter?.splitTabs(tabs, "grid");
+    }, n);
+    await this.chrome.waitUntil(
+      async () => (await this.splitSizes())[0] === n,
+      "Zen did not split the tabs",
+    );
+  }
+
+  /** How many tabs each split view holds. */
+  splitSizes(): Promise<number[]> {
+    return this.chrome.exec(() =>
+      [
+        ...document.querySelectorAll<ZenTabGroup>(
+          "tab-group[split-view-group]",
+        ),
+      ].map((group) => group.tabs?.length ?? 0),
+    );
+  }
+
   /** How many tabs a tidy would send. */
   eligibleCount(): Promise<number> {
     return this.chrome.exec(() => window.zenTidyTabs.collect(true).length);

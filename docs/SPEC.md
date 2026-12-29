@@ -81,9 +81,10 @@ Terms are defined in [`CONTEXT.md`](../CONTEXT.md).
   _Verified by: `tidy-run.spec.ts › ignores a second activation while a run is in progress`._
 
 - **TIDY-3** — A tab is **eligible** for tidying iff it is not pinned, hidden, or closing,
-  and is not a Zen empty/glance tab. Ineligible tabs are never collected, grouped, or sent
-  to the model.
-  _Verified by: `tidying.spec.ts › collecting skips pinned, empty, and glance tabs`._
+  and is not a Zen empty/glance tab or part of a split view. Ineligible tabs are never
+  collected, grouped, or sent to the model, so a tidy leaves a split view as it is.
+  _Verified by: `tidying.spec.ts › collecting skips pinned, empty, and glance tabs` and
+  `› a tidy leaves a split view alone`._
 
 - **TIDY-4** — **Minimum of 3 eligible tabs.** With fewer than 3, the run aborts *before*
   contacting the model (no network call, no group creation) and notifies the user.
@@ -119,17 +120,13 @@ Terms are defined in [`CONTEXT.md`](../CONTEXT.md).
 - **TIDY-7** — **Stability of existing groups.** When existing groups are present, the
   prompt instructs the model to keep a sensible existing group, reuse its *exact* name,
   and only reorganise with a clear reason (e.g. new tabs make a broader category
-  correct). On the apply side, a planned group whose normalised name matches an existing
-  group is **kept in place** — its position and colour are preserved and only the tabs
-  that actually changed are moved in. Genuinely new groups are created; existing groups
-  the plan abandons are dissolved.
+  correct). On the apply side, a planned group that matches an existing group, by normalised
+  name or else by tabs (TIDY-24), is **kept in place** — its position and colour are
+  preserved and only the tabs that actually changed are moved in. Genuinely new groups are
+  created; existing groups the plan abandons are dissolved.
   _Verified by: `prompt.test.ts › asks to keep existing groups only when there are some`,
   `tidying.spec.ts › a re-tidy keeps a name-matched group in place (position + colour)`, and
   `› re-tidying never paints the old groups beneath the new ones` (abandoned groups)._
-
-  > Note: position/colour are preserved only when the planned name matches an existing
-  > group's name (case/space-insensitive). If the model renames a group, that group is
-  > treated as new and may be repositioned. See Open Question OQ-1.
 
 - **TIDY-8** — Plan parsing maps `{ groups: [{ name, tabs: [<index>] }] }` back to real
   tabs. Each tab index is used at most once. Any eligible tab the model omits is collected
@@ -151,7 +148,8 @@ Terms are defined in [`CONTEXT.md`](../CONTEXT.md).
     error, without claiming every source tab was sorted (tabs from a group that failed to be
     created may remain where they were).
   - No group realized: failure. This includes the case where every tab was closed or left the
-    active workspace while the model was working.
+    active workspace while the model was working. A run is never finished in, or held for, a
+    workspace the user has left; its tabs stay as they were.
 
   A `gBrowser.addTabGroup` call that returns a falsy value counts as a failed creation,
   exactly like one that throws.
@@ -264,6 +262,15 @@ Terms are defined in [`CONTEXT.md`](../CONTEXT.md).
   message that says so.
   _Verified by: `openrouter.test.ts › times out while waiting for the reply` and
   `› times out when the reply stalls halfway`._
+
+- **TIDY-24** — **A renamed group stays put.** When no existing group has a planned group's
+  name, an existing group that the plan doesn't reuse by name is kept for it if the tabs they
+  share are more than half of the existing group's tabs and more than half of the planned
+  group's. It takes the planned name. `Other` matches by name only.
+  _Verified by: `kept-groups.test.ts › matches a renamed group by its tabs`,
+  `› needs more than half of both groups' tabs`, `› prefers a match by name`,
+  `› matches Other by name only`, and
+  `tidying.spec.ts › a re-tidy keeps a renamed group in place (position + colour)`._
 
 ---
 
@@ -476,16 +483,4 @@ These are unresolved contradictions between this SPEC, the shipped code, and oth
 Each must be closed by editing the SPEC (and then tests + code) or by fixing the code —
 never left silently divergent.
 
-- **OQ-1 — Rename breaks position stability.** Per TIDY-7, an existing group keeps its
-  position/colour only when the planned name matches its current name. If the model renames
-  an otherwise-stable group, it is rebuilt and may move. Decide whether this is acceptable
-  or whether reconciliation should match groups by membership as well as name.
-
-- **OQ-2 — Split views don't survive a tidy.** Zen keeps the tabs of a split view in an
-  unnamed `tab-group` of its own (`split-view-group`). A tidy treats their tabs like any
-  others, which dissolves that group while the tabs still count as split. Decide whether a
-  split view is left out of a tidy or moves as one unit.
-
-- **OQ-3 — Leaving the workspace discards a run.** A run applies its plan to the active
-  workspace, so switching workspaces before the model answers makes it fail (TIDY-10).
-  Decide whether a run should finish in the workspace it started in.
+None at present.

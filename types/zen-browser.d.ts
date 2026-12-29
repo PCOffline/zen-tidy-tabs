@@ -123,6 +123,7 @@ declare const gZenWorkspaces: ZenWorkspaces;
 interface Window {
   gBrowser: ZenBrowser;
   gZenWorkspaces?: ZenWorkspaces;
+  gZenViewSplitter?: { splitTabs(tabs: ZenTab[], gridType: string): unknown };
   openTrustedLinkIn?: (url: string, where: string) => void;
   zenTidyTabs: ZenTidyTabsApi;
   /** Tears down the load that set it; see src/lifecycle.ts. */

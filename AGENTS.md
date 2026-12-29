@@ -35,7 +35,7 @@ this table; an import cycle is a lint error.
 | `ui/styles.ts` | All CSS |
 | `groups.ts` | Making the sidebar match a plan; removing empty groups |
 | `tabs.ts` | Which tabs are eligible, and their snapshot |
-| `plan.ts`, `prompt.ts`, `palette.ts`, `tab-url.ts` | Pure rules, unit-tested |
+| `plan.ts`, `kept-groups.ts`, `prompt.ts`, `palette.ts`, `tab-url.ts` | Pure rules, unit-tested |
 | `openrouter.ts` | The model call, with every way it can fail |
 | `prefs.ts`, `notify.ts`, `lifecycle.ts`, `dom.ts`, `env.ts`, `config.ts`, `logger.ts` | Foundations |
 
@@ -44,7 +44,7 @@ this table; an import cycle is a lint error.
 
 ## Traps
 
-- **Pure modules stay pure.** Those four, `openrouter.ts` and what they import run in Node.
+- **Pure modules stay pure.** Those five, `openrouter.ts` and what they import run in Node.
   Importing `env.ts` from one, at any depth, breaks the unit tests; `import type` is fine.
 - **Clean up what outlives a call.** Users re-evaluate the script in a live window, so every
   listener, observer, timer and injected node needs an `onTeardown` (RELOAD-1). After an

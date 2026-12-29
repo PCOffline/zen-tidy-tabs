@@ -18,7 +18,9 @@ const isEligible = (tab: ZenTab): boolean =>
     tab.hidden ||
     tab.closing ||
     tab.hasAttribute("zen-empty-tab") ||
-    tab.hasAttribute("zen-glance-tab")
+    tab.hasAttribute("zen-glance-tab") ||
+    // Zen keeps each split view in an unnamed group of its own.
+    tab.group?.hasAttribute("split-view-group")
   );
 
 const inActiveWorkspace = (tab: ZenTab): boolean => {

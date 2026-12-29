@@ -169,11 +169,14 @@ test.describe("Group badge editing", () => {
   });
 
   test("the native panel closes with its group", async ({ zen }) => {
-    await zen.groups.create("Drop", "red", 3);
+    await zen.groups.create("Drop", "red", 2);
+    await zen.tabs.open(2);
     await zen.badge.rightClick("Drop");
     await zen.panel.waitForOpen();
 
-    await zen.model.replyWith({ groups: [{ name: "New", tabs: [0, 1, 2] }] });
+    await zen.model.replyWith({
+      groups: [{ name: "New", tabs: [0, 1, 2, 3] }],
+    });
     await zen.chrome.exec(() => window.zenTidyTabs.run());
 
     expect(await zen.groups.labels()).toEqual(["New"]);

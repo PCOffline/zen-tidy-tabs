@@ -8,6 +8,7 @@ import {
   setGroupName,
 } from "./dom.ts";
 import { doc, gBrowser } from "./env.ts";
+import { matchKeptGroups } from "./kept-groups.ts";
 import { onTeardown } from "./lifecycle.ts";
 import { Log } from "./logger.ts";
 import { createPalette } from "./palette.ts";
@@ -114,22 +115,28 @@ const joinGroup = (group: ZenTabGroup, tabs: ZenTab[]): void => {
   }
 };
 
-/** The groups the planned tabs are in now, by normalised name. */
-const existingGroups = (tabs: ZenTab[]): Map<string, ZenTabGroup> => {
-  const byName = new Map<string, ZenTabGroup>();
+interface ExistingGroup extends PlannedGroup<ZenTab> {
+  element: ZenTabGroup;
+}
+
+/** The named groups that these tabs are in now, one per name. */
+const existingGroups = (tabs: ZenTab[]): ExistingGroup[] => {
+  const byName = new Map<string, ExistingGroup>();
   for (const { group } of tabs) {
-    const name = normalizeName(getGroupName(group));
-    if (group && name && !byName.has(name)) {
-      byName.set(name, group);
+    const name = getGroupName(group);
+    const key = normalizeName(name);
+    if (group && key && !byName.has(key)) {
+      const members = getGroupTabs(group).filter(isAlive);
+      byName.set(key, { name, tabs: members, element: group });
     }
   }
-  return byName;
+  return [...byName.values()];
 };
 
 /**
- * Make the sidebar match the plan. Name-matched groups are kept in place and
- * only gain the tabs they lack (TIDY-7); abandoned groups are dissolved before
- * anything new is built, so old and new are never on screen together (TIDY-9).
+ * Make the sidebar match the plan. Kept groups stay in place and only gain the
+ * tabs they lack (TIDY-7); abandoned groups are dissolved before anything new
+ * is built, so old and new are never on screen together (TIDY-9).
  */
 export const applyPlan = (plan: PlannedGroup<ZenTab>[]): PlanOutcome => {
   if (typeof gBrowser.addTabGroup !== "function") {
@@ -137,40 +144,38 @@ export const applyPlan = (plan: PlannedGroup<ZenTab>[]): PlanOutcome => {
   }
   // Tabs may have closed while the model was thinking.
   const live = plan
-    .map(({ name, tabs }) => ({
-      name,
-      key: normalizeName(name),
-      tabs: tabs.filter(isAlive),
-    }))
+    .map(({ name, tabs }) => ({ name, tabs: tabs.filter(isAlive) }))
     .filter((planned) => planned.tabs.length > 0);
 
   const existing = existingGroups(live.flatMap((planned) => planned.tabs));
-  const keptNames = new Set(live.map((planned) => planned.key));
-  const kept = new Map<string, ZenTabGroup>();
-  for (const [name, group] of existing) {
-    if (keptNames.has(name)) {
-      kept.set(name, group);
-    } else {
+  const kept = matchKeptGroups(live, existing);
+  const keptGroups = new Set(kept.values());
+  for (const group of existing) {
+    if (!keptGroups.has(group)) {
       // Blank the label first so the dying group never paints its name again.
-      setGroupName(group, "");
-      dissolveGroup(group);
+      setGroupName(group.element, "");
+      dissolveGroup(group.element);
     }
   }
 
   const nextColor = createPalette(
     CONFIG.grouping.colors,
-    [...kept.values()].map(getGroupColor),
+    [...keptGroups].map((group) => getGroupColor(group.element)),
   );
   const outcome: PlanOutcome = { realized: 0, failed: 0, sorted: 0 };
-  for (const { name, key, tabs } of live) {
-    const reused = kept.get(key);
+  for (const planned of live) {
+    const { name, tabs } = planned;
+    const reused = kept.get(planned);
     if (reused) {
+      if (normalizeName(reused.name) !== normalizeName(name)) {
+        setGroupName(reused.element, name);
+      }
       joinGroup(
-        reused,
-        tabs.filter((tab) => tab.group !== reused),
+        reused.element,
+        tabs.filter((tab) => tab.group !== reused.element),
       );
     }
-    const group = reused ?? createGroup(name, tabs, nextColor());
+    const group = reused?.element ?? createGroup(name, tabs, nextColor());
     if (group) {
       outcome.realized++;
       outcome.sorted += tabs.filter((tab) => tab.group === group).length;

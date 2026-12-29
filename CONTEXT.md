@@ -16,8 +16,8 @@ One tidy from activation to its closing notification. Only one is ever in progre
 _Avoid_: job, request, session
 
 **Eligible tab**:
-A tab that a run considers: in the active workspace, and not pinned, hidden, closing, or one
-of Zen's empty or glance tabs. Being in a group doesn't matter.
+A tab that a run considers: in the active workspace, and not pinned, hidden, closing, in a
+split view, or one of Zen's empty or glance tabs. Being in a group doesn't matter.
 _Avoid_: normal tab, loose tab, candidate
 
 **Snapshot**:
@@ -34,11 +34,12 @@ A planned group that now exists in the sidebar, whether newly created or kept in
 _Avoid_: created group, applied group
 
 **Kept group**:
-An existing group whose name the plan reuses. It keeps its position and colour.
+An existing group that the plan reuses, recognised by its name or else by its tabs. It keeps
+its position and colour.
 _Avoid_: matched group, reused group
 
 **Abandoned group**:
-An existing group whose name the plan doesn't use. Its tabs move out and it is dissolved.
+An existing group that the plan doesn't reuse. Its tabs move out and it is dissolved.
 _Avoid_: stale group, old group, husk
 
 **Other**:
