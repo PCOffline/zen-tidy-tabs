@@ -43,7 +43,7 @@
     "esbuild": "^0.28.1",
     "geckodriver": "^6.1.0",
     "husky": "^9.1.7",
-    "release-it": "^20.2.0",
+    "release-it": "^21.3.0",
     "selenium-webdriver": "^4.45.0",
     "typescript": "^6.0.3"
   }

@@ -9,6 +9,8 @@ of truth; on every release a hook carries it into the two files that users' load
 
 ## One-time setup
 
+`release-it` needs Node.js 24.15 or later.
+
 ```sh
 npm install
 ```
