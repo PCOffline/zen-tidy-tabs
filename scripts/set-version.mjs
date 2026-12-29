@@ -13,6 +13,12 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const THEME_PATH = join(ROOT, "theme.json");
+const BIOME = join(ROOT, "node_modules", "@biomejs", "biome", "bin", "biome");
+
+// Through Node itself: Windows can't start npm's or npx's .cmd shims this way.
+function runNode(...args) {
+  execFileSync(process.execPath, args, { cwd: ROOT, stdio: "inherit" });
+}
 
 const THEME_DEFAULTS = {
   name: "Zen Tidy Tabs",
@@ -48,8 +54,10 @@ function main() {
     );
   }
 
-  execFileSync("npm", ["run", "build"], { cwd: ROOT, stdio: "inherit" });
+  runNode("esbuild.config.mjs");
   writeThemeVersion(version);
+  // JSON.stringify's layout would fail the next lint.
+  runNode(BIOME, "format", "--write", THEME_PATH);
   execFileSync("git", ["add", "index.uc.js", "theme.json"], {
     cwd: ROOT,
     stdio: "inherit",
