@@ -34,8 +34,11 @@ Terms are defined in [`CONTEXT.md`](../CONTEXT.md).
   bookkeeping on (see CONTROL-6). When no Clear control is present, it falls back to the
   active workspace tab section, inserted before the first normal (non-pinned, non-essential)
   node. The mount self-heals: a watcher upgrades the fallback to a twin if Clear later
-  appears.
-  _Verified by: `tidy-button.spec.ts › the tidy button's placement is correct`._
+  appears. Clear is recognised by the class Zen gives it, so the display language doesn't
+  matter and nothing else that reads "Clear" is mistaken for it. Its text is used only when no
+  element has that class.
+  _Verified by: `tidy-button.spec.ts › the tidy button's placement is correct` and
+  `› finds Zen's Clear in any language, beside anything else called Clear`._
 
 - **CONTROL-3** — **Left-click** (or a XUL `command` event) on the Tidy control starts a
   tidy run (see §2). The native action is suppressed (`preventDefault` + `stopPropagation`).

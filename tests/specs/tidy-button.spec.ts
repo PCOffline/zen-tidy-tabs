@@ -20,6 +20,17 @@ test.describe("Tidy button", () => {
     expect(placement.immediatelyBeforeClear).toBe(true);
   });
 
+  test("finds Zen's Clear in any language, beside anything else called Clear", async ({
+    zen,
+  }) => {
+    await zen.tabs.open(3);
+    const placement = await zen.control.placementWithDecoy("Löschen");
+    test.skip(!placement.hasClear, "this build shows no Clear control");
+
+    expect(placement.isTwin).toBe(true);
+    expect(placement.immediatelyBeforeClear).toBe(true);
+  });
+
   // CONTROL-6
   test("the tidy twin does not steal Clear's control class", async ({
     zen,

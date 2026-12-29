@@ -1,3 +1,4 @@
+import { CONFIG } from "./config.ts";
 import { doc, gBrowser, win } from "./env.ts";
 
 // ---- tab groups ------------------------------------------------------------
@@ -58,11 +59,15 @@ const pseudoContent = (el: Element, pseudo: string): string => {
   }
 };
 
-/** Some builds render Clear's text through CSS, so childless nodes count too. */
+/**
+ * By Zen's class, whatever the display language, or else by its English text.
+ * Some builds render that text through CSS, so childless nodes count too.
+ */
 export const matchesClear = (el: Element): boolean => {
   const isClear = (text: string | null) =>
     (text ?? "").trim().toLowerCase() === "clear";
   return (
+    el.classList.contains(CONFIG.ui.clearButtonClass) ||
     isClear(el.getAttribute("label")) ||
     isClear(el.textContent) ||
     (el.children.length === 0 &&
@@ -76,9 +81,13 @@ export const matchesClear = (el: Element): boolean => {
 export const findClearControls = (scope: ParentNode): Element[] =>
   [...scope.querySelectorAll(CLEAR_SELECTOR)].filter(matchesClear);
 
-/** Zen's Clear control, preferring the active workspace's own. */
+/** Zen's Clear control, preferring the active workspace's own (CONTROL-2). */
 export const clearControl = (): Element | null => {
   for (const scope of [activeWorkspaceEl(), activeSection(), doc]) {
+    const own = scope?.querySelector(`.${CONFIG.ui.clearButtonClass}`);
+    if (own) {
+      return own;
+    }
     for (const el of scope?.querySelectorAll(CLEAR_SELECTOR) ?? []) {
       if (matchesClear(el)) {
         return el;

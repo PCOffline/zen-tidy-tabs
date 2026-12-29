@@ -45,44 +45,72 @@ export class ControlPage {
     });
   }
 
+  /** Relative to the active workspace's Clear, found as Zen itself finds it. */
   placement(): Promise<ControlPlacement> {
-    return this.chrome.exec((id: string): ControlPlacement => {
-      const control = document.getElementById(id);
-      if (!control) {
-        return { exists: false };
-      }
-      // An independent copy of the script's own rule for finding Clear: exact
-      // label or text, or text that is painted by a pseudo-element.
-      const isClear = (el: Element): boolean => {
-        const says = (text: string | null) =>
-          (text ?? "").trim().toLowerCase() === "clear";
-        if (says(el.getAttribute("label")) || says(el.textContent)) {
-          return true;
+    return this.chrome.exec(
+      (id: string, clearClass: string): ControlPlacement => {
+        const control = document.getElementById(id);
+        if (!control) {
+          return { exists: false };
         }
-        return (
-          el.children.length === 0 &&
-          ["::before", "::after"].some((pseudo) =>
-            /clear/i.test(window.getComputedStyle(el, pseudo).content),
-          )
-        );
-      };
-      const candidates = document.querySelectorAll(
-        "toolbarbutton, button, label, span, hbox, vbox, toolbaritem, div, image, [label], [tooltiptext]",
+        const scope = gZenWorkspaces.activeWorkspaceElement ?? document;
+        const clear = scope.querySelector(`.${clearClass}`);
+        return {
+          exists: true,
+          isTwin: control.dataset.twin === "1",
+          hasClear: !!clear,
+          sameParentAsClear: clear
+            ? control.parentElement === clear.parentElement
+            : null,
+          immediatelyBeforeClear: clear
+            ? control.nextElementSibling === clear
+            : null,
+          inActiveSection: !!control.closest(".zen-workspace-tabs-section"),
+        };
+      },
+      S.controlId,
+      S.clearControlClass,
+    );
+  }
+
+  /**
+   * Mount afresh while Zen's Clear is labelled `label` and another element in
+   * the workspace reads "Clear". Resolves to where the control went.
+   */
+  async placementWithDecoy(label: string): Promise<ControlPlacement> {
+    const restore = await this.chrome.exec(
+      (id: string, clearClass: string, foreignLabel: string) => {
+        const scope = gZenWorkspaces.activeWorkspaceElement;
+        const clear = scope?.querySelector(`.${clearClass}`);
+        const original = clear?.getAttribute("label") ?? "";
+        clear?.setAttribute("label", foreignLabel);
+        const decoy = document.createElement("span");
+        decoy.id = "zen-tidy-tabs-decoy";
+        decoy.textContent = "Clear";
+        scope?.prepend(decoy);
+        document.getElementById(id)?.remove();
+        window.zenTidyTabs.mount();
+        return original;
+      },
+      S.controlId,
+      S.clearControlClass,
+      label,
+    );
+    try {
+      return await this.placement();
+    } finally {
+      await this.chrome.exec(
+        (clearClass: string, original: string) => {
+          document.getElementById("zen-tidy-tabs-decoy")?.remove();
+          gZenWorkspaces.activeWorkspaceElement
+            ?.querySelector(`.${clearClass}`)
+            ?.setAttribute("label", original);
+          window.zenTidyTabs.mount();
+        },
+        S.clearControlClass,
+        restore,
       );
-      const clear = [...candidates].find((el) => el !== control && isClear(el));
-      return {
-        exists: true,
-        isTwin: control.dataset.twin === "1",
-        hasClear: !!clear,
-        sameParentAsClear: clear
-          ? control.parentElement === clear.parentElement
-          : null,
-        immediatelyBeforeClear: clear
-          ? control.nextElementSibling === clear
-          : null,
-        inActiveSection: !!control.closest(".zen-workspace-tabs-section"),
-      };
-    }, S.controlId);
+    }
   }
 
   /** The control's text and inline `pointer-events` (CONTROL-4). */
