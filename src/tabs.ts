@@ -1,8 +1,10 @@
-import { CONFIG } from "./config";
-import { getGroupName } from "./dom";
-import { gBrowser, win } from "./env";
-import { prefs, type UrlMode } from "./prefs";
+import { CONFIG } from "./config.ts";
+import { getGroupName } from "./dom.ts";
+import { gBrowser, win } from "./env.ts";
+import { prefs } from "./prefs.ts";
+import { formatTabUrl } from "./tab-url.ts";
 
+/** One tab as the model sees it (TIDY-5); `i` is its index in the plan. */
 export interface TabSnapshot {
   i: number;
   title: string;
@@ -10,74 +12,41 @@ export interface TabSnapshot {
   group?: string;
 }
 
-export const tabs = {
-  collect(includeGrouped: boolean): ZenTab[] {
-    const workspaceId = win.gZenWorkspaces?.activeWorkspace ?? null;
-    return gBrowser.tabs.filter((tab) => {
-      if (tab.pinned || tab.hidden || tab.closing) {
-        return false;
-      }
-      if (!includeGrouped && tab.group) {
-        return false;
-      }
-      if (
-        tab.hasAttribute("zen-empty-tab") ||
-        tab.hasAttribute("zen-glance-tab")
-      ) {
-        return false;
-      }
-      const tabWorkspace = tab.getAttribute("zen-workspace-id");
-      if (workspaceId && tabWorkspace && tabWorkspace !== workspaceId) {
-        return false;
-      }
-      return true;
-    });
-  },
+const isEligible = (tab: ZenTab): boolean =>
+  !(
+    tab.pinned ||
+    tab.hidden ||
+    tab.closing ||
+    tab.hasAttribute("zen-empty-tab") ||
+    tab.hasAttribute("zen-glance-tab")
+  );
 
-  isAlive(tab: ZenTab): boolean {
-    return (
-      tab && !tab.closing && tab.isConnected && gBrowser.tabs.includes(tab)
-    );
-  },
+const inActiveWorkspace = (tab: ZenTab): boolean => {
+  const active = win.gZenWorkspaces?.activeWorkspace;
+  const own = tab.getAttribute("zen-workspace-id");
+  // Zen's _shouldShowTab treats an untagged tab as part of the active
+  // workspace, so a missing id must not exclude it.
+  return !active || !own || own === active;
+};
 
-  title(tab: ZenTab): string {
-    return (tab.label ?? "").slice(0, CONFIG.snapshot.titleMax);
-  },
+/** Eligible tabs of the active workspace (TIDY-3, TIDY-11, TIDY-12). */
+export const collectTabs = ({ includeGrouped = true } = {}): ZenTab[] =>
+  gBrowser.tabs.filter(
+    (tab) =>
+      isEligible(tab) &&
+      inActiveWorkspace(tab) &&
+      (includeGrouped || !tab.group),
+  );
 
-  formatUrl(spec: string, mode: UrlMode): string {
-    if (!spec || mode === "minimal") {
-      return "";
-    }
-    if (mode === "compact") {
-      try {
-        return new URL(spec).hostname;
-      } catch {
-        return "";
-      }
-    }
-    return (
-      (spec.split("?")[0] ?? "")
-        .split("#")[0]
-        ?.slice(0, CONFIG.snapshot.urlMax) ?? ""
-    );
-  },
+export const isAlive = (tab: ZenTab): boolean =>
+  !tab.closing && tab.isConnected && gBrowser.tabs.includes(tab);
 
-  snapshot(list: ZenTab[]): TabSnapshot[] {
-    const mode = prefs.urlMode();
-    return list.map((tab, i) => {
-      const entry: TabSnapshot = { i, title: tabs.title(tab) };
-      const url = tabs.formatUrl(
-        tab.linkedBrowser?.currentURI?.spec ?? "",
-        mode,
-      );
-      if (url) {
-        entry.url = url;
-      }
-      const group = getGroupName(tab.group);
-      if (group) {
-        entry.group = group;
-      }
-      return entry;
-    });
-  },
+export const snapshotTabs = (tabs: ZenTab[]): TabSnapshot[] => {
+  const mode = prefs.urlMode();
+  return tabs.map((tab, i) => {
+    const title = (tab.label ?? "").slice(0, CONFIG.snapshot.titleMax);
+    const url = formatTabUrl(tab.linkedBrowser?.currentURI?.spec ?? "", mode);
+    const group = getGroupName(tab.group);
+    return { i, title, ...(url && { url }), ...(group && { group }) };
+  });
 };

@@ -1,37 +1,53 @@
-import { CONFIG } from "./config";
-import { Log } from "./logger";
+import { CONFIG } from "./config.ts";
+import { Log } from "./logger.ts";
 
-export type UrlMode = "detailed" | "compact" | "minimal";
+export const URL_MODES = ["detailed", "compact", "minimal"] as const;
+export type UrlMode = (typeof URL_MODES)[number];
 
+export const LABEL_STYLES = ["filled", "text"] as const;
+export type LabelStyle = (typeof LABEL_STYLES)[number];
+
+export interface Settings {
+  apiKey: string;
+  model: string;
+  labelStyle: LabelStyle;
+  urlMode: UrlMode;
+}
+
+const read = (name: string, fallback = ""): string => {
+  try {
+    return Services.prefs.getStringPref(name, fallback);
+  } catch {
+    return fallback;
+  }
+};
+
+const write = (name: string, value: string): void => {
+  try {
+    Services.prefs.setStringPref(name, value);
+  } catch (e) {
+    Log.config.error(`Failed to save preference "${name}".`, e);
+  }
+};
+
+/** The first choice is the default for missing and unrecognised values. */
+const oneOf = <T extends string>(
+  choices: readonly [T, ...T[]],
+  value: string,
+): T => choices.find((choice) => choice === value) ?? choices[0];
+
+/** The four `about:config` preferences (SPEC §6). */
 export const prefs = {
-  get(name: string, fallback: string = ""): string {
-    try {
-      return Services.prefs.getStringPref(name, fallback);
-    } catch {
-      return fallback;
-    }
-  },
-  set(name: string, value: string | undefined): void {
-    try {
-      Services.prefs.setStringPref(name, value ?? "");
-      Log.config.debug(`Saved preference "${name}".`);
-    } catch (e) {
-      Log.config.error(`Failed to save preference "${name}".`, e);
-    }
-  },
-  apiKey(): string {
-    return prefs.get(CONFIG.prefs.apiKey);
-  },
-  model(): string {
-    return prefs.get(CONFIG.prefs.model, CONFIG.api.defaultModel);
-  },
-  labelStyle(): string {
-    return prefs.get(CONFIG.prefs.labelStyle, "filled");
-  },
-  urlMode(): UrlMode {
-    const mode = prefs.get(CONFIG.prefs.urlMode, "detailed");
-    return ["detailed", "compact", "minimal"].includes(mode)
-      ? (mode as UrlMode)
-      : "detailed";
+  apiKey: (): string => read(CONFIG.prefs.apiKey),
+  model: (): string => read(CONFIG.prefs.model, CONFIG.api.defaultModel),
+  labelStyle: (): LabelStyle =>
+    oneOf(LABEL_STYLES, read(CONFIG.prefs.labelStyle)),
+  urlMode: (): UrlMode => oneOf(URL_MODES, read(CONFIG.prefs.urlMode)),
+
+  save(settings: Settings): void {
+    write(CONFIG.prefs.apiKey, settings.apiKey);
+    write(CONFIG.prefs.model, settings.model);
+    write(CONFIG.prefs.labelStyle, settings.labelStyle);
+    write(CONFIG.prefs.urlMode, settings.urlMode);
   },
 };

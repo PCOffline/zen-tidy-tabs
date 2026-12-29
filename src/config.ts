@@ -32,7 +32,13 @@ export const CONFIG = {
     label: "🧹 Tidy",
     busyLabel: "↻ Tidying…",
     tooltip: "Tidy tabs with AI",
+    /** Zen's own class for its Clear control. */
     clearButtonClass: "zen-workspace-close-unpinned-tabs-button",
+    /** Marks a group label while its inline rename input stands in for it. */
+    editingLabelClass: "zen-tidy-tabs-inline-editing",
+    /** Marks the chrome root while any inline rename is open (BADGE-7). */
+    editingRootClass: "zen-tidy-tabs-editing",
+    inlineInputClass: "zen-tidy-tabs-inline-input",
   },
 
   panel: {

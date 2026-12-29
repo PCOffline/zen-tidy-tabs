@@ -1,71 +1,34 @@
-import { CONFIG } from "./config";
-import { diag } from "./diagnostics";
-import { doc, gBrowser, win } from "./env";
-import { groups } from "./groups";
-import { Log } from "./logger";
-import { orchestrator } from "./orchestrator";
-import { tabs } from "./tabs";
-import { control } from "./ui/control";
-import { editor } from "./ui/editor";
-import { ui } from "./ui/settings";
-import { styles } from "./ui/styles";
+import { CONFIG } from "./config.ts";
+import { describePlacement } from "./diagnostics.ts";
+import { win } from "./env.ts";
+import { watchForEmptyGroups } from "./groups.ts";
+import { beginLoad } from "./lifecycle.ts";
+import { Log } from "./logger.ts";
+import { collectTabs } from "./tabs.ts";
+import { runTidy } from "./tidy-run.ts";
+import { installControl, mountControl } from "./ui/control.ts";
+import { installEditor } from "./ui/editor.ts";
+import { openSettings } from "./ui/settings.ts";
+import { injectStyles } from "./ui/styles.ts";
 
-const init = (): void => {
-  Log.init.info("Loading Zen Tidy Tabs…");
-  Log.init.debug(
-    "location:",
-    (() => {
-      try {
-        return location.href;
-      } catch {
-        return "?";
-      }
-    })(),
-  );
-  Log.init.debug(
-    `Environment: gBrowser.addTabGroup is ${typeof gBrowser.addTabGroup}, ${gBrowser.tabs.length} tab(s) open.`,
-  );
+beginLoad();
+injectStyles();
+installEditor();
+watchForEmptyGroups();
+installControl({ onTidy: runTidy, onSettings: openSettings });
 
-  styles.inject();
-  editor.install();
-  groups.installEmptyWatcher();
-  if (CONFIG.debug) {
-    diag.run();
-  }
-
-  if (win.__zenTidyTabsMountRetryTimer) {
-    clearInterval(win.__zenTidyTabsMountRetryTimer);
-    win.__zenTidyTabsMountRetryTimer = null;
-  }
-
-  if (!control.mount()) {
-    let attempts = 0;
-    win.__zenTidyTabsMountRetryTimer = setInterval(() => {
-      if (control.mount() || ++attempts > CONFIG.timing.mountMaxAttempts) {
-        clearInterval(
-          win.__zenTidyTabsMountRetryTimer as ReturnType<typeof setInterval>,
-        );
-        win.__zenTidyTabsMountRetryTimer = null;
-        if (!doc.getElementById(CONFIG.ui.controlId)) {
-          Log.dom.warn(
-            `Tidy control not placed after ${attempts} attempt(s); it will appear when you hover the tab separator.`,
-          );
-        }
-      }
-    }, CONFIG.timing.mountRetryMs);
-  }
-
-  win.zenTidyTabs = {
-    run: () => orchestrator.runTidy(),
-    settings: () => ui.settings(),
-    mount: () => control.mount(),
-    diagnose: () => diag.run(),
-    injectStyles: () => styles.inject(),
-    collect: (grouped = true) => tabs.collect(grouped),
-  };
-  Log.init.info(
-    "Ready — left-click the Tidy control to organize tabs; right-click it for settings.",
-  );
+win.zenTidyTabs = {
+  run: runTidy,
+  settings: openSettings,
+  mount: mountControl,
+  diagnose: describePlacement,
+  injectStyles,
+  collect: (includeGrouped = true) => collectTabs({ includeGrouped }),
 };
 
-init();
+if (CONFIG.debug) {
+  describePlacement();
+}
+Log.init.info(
+  "Ready — left-click the Tidy control to organize tabs; right-click it for settings.",
+);

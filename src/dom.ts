@@ -1,125 +1,99 @@
-import { doc, gBrowser, win } from "./env";
+import { doc, gBrowser, win } from "./env.ts";
 
-export const TAB_SELECTOR = "tab, .tabbrowser-tab";
+// ---- tab groups ------------------------------------------------------------
+// Zen builds disagree on whether a group's name and colour live on properties
+// or attributes, so read either and write both.
 
-export const normalizeName = (name: string | null | undefined): string =>
-  String(name ?? "")
-    .trim()
-    .toLowerCase();
+export const getGroupName = (group: ZenTabGroup | null | undefined): string =>
+  (group?.getAttribute("label") || group?.label || "").trim();
 
-export const getGroupName = (
-  el: ZenTabGroup | Element | null | undefined,
-): string =>
-  (el?.getAttribute?.("label") || (el as ZenTabGroup)?.label || "").trim();
+export const getGroupColor = (group: ZenTabGroup): string =>
+  group.color ?? group.getAttribute("color") ?? "";
 
-export const getGroupColor = (
-  el: ZenTabGroup | Element | null | undefined,
-): string => (el as ZenTabGroup)?.color ?? el?.getAttribute?.("color") ?? "";
+export const getGroupTabs = (group: ZenTabGroup): ZenTab[] => [
+  ...(group.tabs ?? group.querySelectorAll<ZenTab>("tab, .tabbrowser-tab")),
+];
 
-export const getGroupTabs = (el: ZenTabGroup): ZenTab[] | NodeListOf<Element> =>
-  el.tabs || el.querySelectorAll(TAB_SELECTOR);
-
-export const setGroupName = (el: ZenTabGroup, name: string): void => {
-  el.label = name;
-  el.setAttribute("label", name);
+export const setGroupName = (group: ZenTabGroup, name: string): void => {
+  group.label = name;
+  group.setAttribute("label", name);
 };
 
-export const setGroupColor = (el: ZenTabGroup, color: string): void => {
-  el.color = color;
-  el.setAttribute("color", color);
+export const setGroupColor = (group: ZenTabGroup, color: string): void => {
+  group.color = color;
+  group.setAttribute("color", color);
 };
 
-export const CLEAR_SELECTOR =
+// ---- workspaces ------------------------------------------------------------
+
+export const activeWorkspaceEl = (): Element | null =>
+  win.gZenWorkspaces?.activeWorkspaceElement ??
+  doc.querySelector("zen-workspace[active]") ??
+  gBrowser.selectedTab?.closest(".zen-workspace-tabs-section") ??
+  doc.querySelector("zen-workspace");
+
+export const activeSection = (): Element | null =>
+  gBrowser.selectedTab?.closest(".zen-workspace-tabs-section") ??
+  doc.querySelector(".zen-workspace-tabs-section[active]") ??
+  doc.querySelector(".zen-workspace-tabs-section");
+
+/** The first group, or unpinned and non-essential tab, in a tabs section. */
+export const firstNormalNode = (section: Element): Element | null =>
+  [...section.querySelectorAll<ZenTab>("tab-group, tab, .tabbrowser-tab")].find(
+    (el) =>
+      el.matches("tab-group, .tab-group") ||
+      !(el.pinned || el.hasAttribute("zen-essential")),
+  ) ?? null;
+
+// ---- Zen's Clear control ---------------------------------------------------
+
+const CLEAR_SELECTOR =
   "toolbarbutton, button, label, span, hbox, vbox, toolbaritem, div, image, [label], [tooltiptext]";
 
-export const matchesClear = (el: Element): boolean => {
-  if ((el.getAttribute?.("label") ?? "").trim().toLowerCase() === "clear") {
-    return true;
+const pseudoContent = (el: Element, pseudo: string): string => {
+  try {
+    return getComputedStyle(el, pseudo).content ?? "";
+  } catch {
+    return "";
   }
-  if ((el.textContent ?? "").trim().toLowerCase() === "clear") {
-    return true;
-  }
-  if (el.children.length === 0) {
-    const hasClearPseudo = ["::before", "::after"].some((pseudo) => {
-      try {
-        return /clear/i.test(getComputedStyle(el, pseudo).content ?? "");
-      } catch {
-        return false;
-      }
-    });
-    if (hasClearPseudo) {
-      return true;
-    }
-  }
-  return false;
 };
 
-export const dom = {
-  activeWorkspaceEl(): Element | null {
-    return (
-      win.gZenWorkspaces?.activeWorkspaceElement ||
-      doc.querySelector("zen-workspace[active]") ||
-      gBrowser.selectedTab?.closest?.(".zen-workspace-tabs-section") ||
-      doc.querySelector("zen-workspace")
-    );
-  },
+/** Some builds render Clear's text through CSS, so childless nodes count too. */
+export const matchesClear = (el: Element): boolean => {
+  const isClear = (text: string | null) =>
+    (text ?? "").trim().toLowerCase() === "clear";
+  return (
+    isClear(el.getAttribute("label")) ||
+    isClear(el.textContent) ||
+    (el.children.length === 0 &&
+      ["::before", "::after"].some((pseudo) =>
+        /clear/i.test(pseudoContent(el, pseudo)),
+      ))
+  );
+};
 
-  activeSection(): Element | null {
-    return (
-      gBrowser.selectedTab?.closest?.(".zen-workspace-tabs-section") ||
-      doc.querySelector(".zen-workspace-tabs-section[active]") ||
-      doc.querySelector(".zen-workspace-tabs-section")
-    );
-  },
+/** Every match under `scope`. Reads computed styles, so keep off hot paths. */
+export const findClearControls = (scope: ParentNode): Element[] =>
+  [...scope.querySelectorAll(CLEAR_SELECTOR)].filter(matchesClear);
 
-  clearControl(): Element | null {
-    const scopes = [dom.activeWorkspaceEl(), dom.activeSection(), doc].filter(
-      (x): x is Element | Document => Boolean(x),
-    );
-    const seen = new Set<Element>();
-
-    for (const scope of scopes) {
-      for (const el of scope.querySelectorAll(CLEAR_SELECTOR)) {
-        if (seen.has(el)) {
-          continue;
-        }
-        seen.add(el);
-        if (matchesClear(el)) {
-          return el;
-        }
+/** Zen's Clear control, preferring the active workspace's own. */
+export const clearControl = (): Element | null => {
+  for (const scope of [activeWorkspaceEl(), activeSection(), doc]) {
+    for (const el of scope?.querySelectorAll(CLEAR_SELECTOR) ?? []) {
+      if (matchesClear(el)) {
+        return el;
       }
     }
-    return null;
-  },
+  }
+  return null;
+};
 
-  firstNormalNode(section: Element): Element | null {
-    return (
-      Array.from(
-        section.querySelectorAll("tab-group, tab, .tabbrowser-tab"),
-      ).find(
-        (el) =>
-          dom.isGroupEl(el) ||
-          !((el as ZenTab).pinned || el.hasAttribute?.("zen-essential")),
-      ) ?? null
-    );
-  },
-
-  isGroupEl(el: Element | null | undefined): boolean {
-    return (
-      (el?.tagName ?? "").toLowerCase() === "tab-group" ||
-      el?.classList?.contains?.("tab-group") ||
-      false
-    );
-  },
-
-  describe(el: Element | null | undefined): string {
-    if (!el) {
-      return "null";
-    }
-    return (
-      (el.tagName ?? "?").toLowerCase() +
-      (el.id ? `#${el.id}` : "") +
-      (el.className ? `.${String(el.className).trim().split(/\s+/)[0]}` : "")
-    );
-  },
+/** A short `tag#id.class` description for logs. */
+export const describeElement = (el: Element | null | undefined): string => {
+  if (!el) {
+    return "null";
+  }
+  const id = el.id ? `#${el.id}` : "";
+  const firstClass = el.classList[0] ? `.${el.classList[0]}` : "";
+  return el.tagName.toLowerCase() + id + firstClass;
 };

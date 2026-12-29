@@ -1,32 +1,23 @@
-import { Log } from "./logger";
+import { Log } from "./logger.ts";
 
-const env: { win: ChromeWindow; doc: Document; gBrowser: ZenBrowser } | null =
-  (() => {
-    let browserWindow: ChromeWindow | null =
-      typeof window === "undefined" ? null : (window as ChromeWindow);
-    if (!browserWindow?.gBrowser) {
-      try {
-        const mostRecent = Services.wm.getMostRecentWindow("navigator:browser");
-        if (mostRecent?.gBrowser) {
-          browserWindow = mostRecent;
-        }
-      } catch (e) {
-        Log.init.error(
-          "Could not resolve a browser window via Services.wm; gBrowser is unavailable.",
-          e,
-        );
-      }
-    }
-    return browserWindow?.gBrowser
-      ? {
-          win: browserWindow,
-          doc: browserWindow.document,
-          gBrowser: browserWindow.gBrowser,
-        }
-      : null;
-  })();
+const resolveBrowserWindow = (): ChromeWindow | null => {
+  if (typeof window !== "undefined" && window.gBrowser) {
+    return window;
+  }
+  try {
+    const recent = Services.wm.getMostRecentWindow("navigator:browser");
+    return recent?.gBrowser ? recent : null;
+  } catch (e) {
+    Log.init.error(
+      "Could not resolve a browser window via Services.wm; gBrowser is unavailable.",
+      e,
+    );
+    return null;
+  }
+};
 
-if (!env) {
+const browserWindow = resolveBrowserWindow();
+if (!browserWindow) {
   const reason =
     "No window with gBrowser found. Use the Browser Console " +
     "(Ctrl+Shift+J) with devtools.chrome.enabled = true.";
@@ -34,6 +25,6 @@ if (!env) {
   throw new Error(reason);
 }
 
-export const { win, doc, gBrowser } = env;
-
-export const LOAD_TOKEN: object = {};
+export const win = browserWindow;
+export const doc = browserWindow.document;
+export const gBrowser = browserWindow.gBrowser;

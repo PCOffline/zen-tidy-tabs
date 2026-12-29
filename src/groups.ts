@@ -1,310 +1,213 @@
-import type { GroupPlan } from "./ai";
-import { CONFIG } from "./config";
+import { CONFIG } from "./config.ts";
 import {
-  dom,
+  activeSection,
   getGroupColor,
   getGroupName,
   getGroupTabs,
-  normalizeName,
   setGroupColor,
   setGroupName,
-} from "./dom";
-import { doc, gBrowser, win } from "./env";
-import { Log } from "./logger";
-import { tabs } from "./tabs";
+} from "./dom.ts";
+import { doc, gBrowser } from "./env.ts";
+import { onTeardown } from "./lifecycle.ts";
+import { Log } from "./logger.ts";
+import { createPalette } from "./palette.ts";
+import { normalizeName, type PlannedGroup } from "./plan.ts";
+import { isAlive } from "./tabs.ts";
 
-export interface ReconcileTally {
+/** What became of a plan (TIDY-10). Groups left without live tabs count as neither. */
+export interface PlanOutcome {
+  /** Reused in place or newly created. */
   realized: number;
   failed: number;
 }
 
-export const groups = {
-  create(members: ZenTab[], label: string, color: string): boolean {
-    if (typeof gBrowser.ungroupTab === "function") {
-      members
-        .filter((tab) => tab.group)
-        .forEach((tab) => {
-          try {
-            gBrowser.ungroupTab(tab);
-          } catch (e) {
-            Log.groups.debug(
-              "Failed to detach a tab from its current group before regrouping:",
-              (e as Error)?.message,
-            );
-          }
-        });
-    }
+const hasLiveTabs = (group: ZenTabGroup): boolean =>
+  getGroupTabs(group).some(isAlive);
 
-    const anchor = members[0];
-    const attempts = [
-      { label, color, insertBefore: anchor },
-      { label, color },
-      { label, color, isUserTriggered: true },
-    ];
-    for (const options of attempts) {
-      try {
-        const group = gBrowser.addTabGroup(members, options);
-        if (!group) {
-          continue;
-        }
-        try {
-          if (label) {
-            setGroupName(group, label);
-          }
-          if (color) {
-            setGroupColor(group, color);
-          }
-        } catch {
-          // Non-fatal: group may reject property writes
-        }
-        return true;
-      } catch (e) {
-        Log.groups.debug(
-          `addTabGroup attempt failed for group "${label}":`,
-          (e as Error)?.message,
-        );
-      }
-    }
-    Log.groups.error(
-      `Failed to create tab group "${label}" after ${attempts.length} attempts (${members.length} tab(s)).`,
-    );
-    return false;
-  },
-
-  apply(plan: GroupPlan[]): ReconcileTally {
-    if (typeof gBrowser.addTabGroup !== "function") {
-      throw new Error("gBrowser.addTabGroup is unavailable in this Zen build.");
-    }
-    return groups.reconcile(plan, groups.existingFor(plan));
-  },
-
-  existingFor(plan: GroupPlan[]): Map<string, ZenTabGroup> {
-    const map = new Map<string, ZenTabGroup>();
-    for (const group of plan) {
-      for (const tab of group.tabs) {
-        if (!tabs.isAlive(tab)) {
-          continue;
-        }
-        const el = tab.group;
-        if (!el) {
-          continue;
-        }
-        const key = normalizeName(getGroupName(el));
-        if (key && !map.has(key)) {
-          map.set(key, el);
-        }
-      }
-    }
-    return map;
-  },
-
-  reconcile(
-    plan: GroupPlan[],
-    existing: Map<string, ZenTabGroup>,
-  ): ReconcileTally {
-    const tally: ReconcileTally = { realized: 0, failed: 0 };
-    const usedColors = new Set<string>();
-    const palette = CONFIG.grouping.colors;
-    let paletteIndex = 0;
-    const nextColor = (): string => {
-      for (let i = 0; i < palette.length; i++) {
-        const candidate = palette[
-          (paletteIndex + i) % palette.length
-        ] as string;
-        if (!usedColors.has(candidate)) {
-          paletteIndex += i + 1;
-          usedColors.add(candidate);
-          return candidate;
-        }
-      }
-      const fallback = palette[paletteIndex % palette.length] as string;
-      paletteIndex++;
-      usedColors.add(fallback);
-      return fallback;
-    };
-
-    const planNames = new Set(plan.map((group) => normalizeName(group.name)));
-    for (const [name, el] of existing) {
-      if (planNames.has(name)) {
-        continue;
-      }
-      groups.dissolve(el);
-    }
-
-    for (const group of plan) {
-      const el = existing.get(normalizeName(group.name));
-      if (el && typeof el.addTabs === "function") {
-        usedColors.add(getGroupColor(el));
-      }
-    }
-
-    for (const group of plan) {
-      const live = group.tabs.filter(tabs.isAlive);
-      const dropped = group.tabs.length - live.length;
-      if (dropped) {
-        Log.groups.warn(
-          `Group "${group.name}": ${dropped} tab(s) were closed during the tidy and will be skipped.`,
-        );
-      }
-      if (live.length === 0) {
-        Log.groups.debug(
-          `Group "${group.name}" has no live tabs after filtering; skipping.`,
-        );
-        continue;
-      }
-
-      const el = existing.get(normalizeName(group.name));
-      if (el && typeof el.addTabs === "function") {
-        const toAdd = live.filter((tab) => tab.group !== el);
-        if (toAdd.length > 0) {
-          Log.groups.debug(
-            `Reusing existing group "${group.name}" in place; adding ${toAdd.length} tab(s).`,
-          );
-          try {
-            el.addTabs(toAdd);
-          } catch (e) {
-            Log.groups.warn(
-              `Failed to add tabs to existing group "${group.name}".`,
-              e,
-            );
-          }
-        }
-        tally.realized++;
-      } else {
-        const color = nextColor();
-        Log.groups.debug(
-          `Creating new group "${group.name}" with ${live.length} tab(s) (color: ${color}).`,
-        );
-        if (groups.create(live, group.name, color)) {
-          tally.realized++;
-        } else {
-          tally.failed++;
-        }
-      }
-    }
-    return tally;
-  },
-
-  detachAndDissolve(el: ZenTabGroup, stage: string): number {
-    const members = ([...getGroupTabs(el)] as ZenTab[]).filter(tabs.isAlive);
-    if (typeof gBrowser.ungroupTab === "function") {
-      members.forEach((tab) => {
-        try {
-          gBrowser.ungroupTab(tab);
-        } catch (e) {
-          Log.groups.debug(
-            `Failed to detach a tab while ${stage}:`,
-            (e as Error)?.message,
-          );
-        }
-      });
-    }
-    if (groups.hasLiveTabs(el)) {
-      return members.length;
-    }
+const detach = (tabs: ZenTab[]): void => {
+  for (const tab of tabs) {
     try {
-      gBrowser.removeTabGroup(el);
+      gBrowser.ungroupTab(tab);
     } catch (e) {
-      Log.groups.debug(
-        `removeTabGroup failed while ${stage}:`,
-        (e as Error)?.message,
-      );
+      Log.groups.warn("Failed to detach a tab from its group.", e);
     }
-    if (el.isConnected) {
-      try {
-        el.remove();
-      } catch {
-        // Element may already be disconnected
-      }
-    }
-    return members.length;
-  },
+  }
+};
 
-  dissolve(el: ZenTabGroup): void {
+const removeGroup = (group: ZenTabGroup): void => {
+  try {
+    gBrowser.removeTabGroup(group);
+  } catch (e) {
+    Log.groups.debug("removeTabGroup failed; removing the element.", e);
+  }
+  if (group.isConnected) {
+    group.remove();
+  }
+};
+
+/**
+ * Remove a group while keeping its tabs open. Resolves to how many tabs were
+ * detached; a group that refuses to let go of a tab is left standing.
+ */
+export const dissolveGroup = (group: ZenTabGroup): number => {
+  const members = getGroupTabs(group).filter(isAlive);
+  detach(members);
+  if (!hasLiveTabs(group)) {
+    removeGroup(group);
+  }
+  return members.filter((tab) => tab.group !== group).length;
+};
+
+/** Some builds ignore the name and colour passed at creation. */
+const labelGroup = (group: ZenTabGroup, name: string, color: string): void => {
+  try {
+    setGroupName(group, name);
+    setGroupColor(group, color);
+  } catch (e) {
+    Log.groups.debug(`Could not label the new group "${name}".`, e);
+  }
+};
+
+const createGroup = (name: string, tabs: ZenTab[], color: string): boolean => {
+  detach(tabs.filter((tab) => tab.group));
+
+  // Zen builds differ in which option shapes they accept; some return null
+  // instead of throwing.
+  const optionShapes = [
+    { label: name, color, insertBefore: tabs[0] },
+    { label: name, color },
+    { label: name, color, isUserTriggered: true },
+  ];
+  for (const options of optionShapes) {
     try {
-      el.label = "";
-      el.removeAttribute?.("label");
-    } catch {
-      // Element may reject property writes
+      const group = gBrowser.addTabGroup(tabs, options);
+      if (group) {
+        labelGroup(group, name, color);
+        return true;
+      }
+    } catch (e) {
+      Log.groups.debug(`addTabGroup attempt failed for "${name}".`, e);
     }
-    groups.detachAndDissolve(el, "dissolving an abandoned group");
-  },
+  }
+  Log.groups.error(`Could not create "${name}" (${tabs.length} tab(s)).`);
+  return false;
+};
 
-  hasLiveTabs(groupEl: ZenTabGroup): boolean {
-    return ([...getGroupTabs(groupEl)] as ZenTab[]).some(tabs.isAlive);
-  },
+const joinGroup = (group: ZenTabGroup, tabs: ZenTab[]): void => {
+  if (tabs.length === 0) {
+    return;
+  }
+  try {
+    group.addTabs(tabs);
+  } catch (e) {
+    Log.groups.warn(`Could not add tabs to "${getGroupName(group)}".`, e);
+  }
+};
 
-  removeEmpty(): number {
-    const section = dom.activeSection() || doc;
-    let removed = 0;
-
-    for (const groupEl of [
-      ...section.querySelectorAll("tab-group"),
-    ] as ZenTabGroup[]) {
-      if (groups.hasLiveTabs(groupEl)) {
-        continue;
-      }
-      if (groupEl.querySelector?.(".zen-tidy-tabs-inline-editing")) {
-        continue;
-      }
-
-      try {
-        if (typeof gBrowser.removeTabGroup === "function") {
-          gBrowser.removeTabGroup(groupEl);
-        } else {
-          groupEl.remove();
-        }
-        removed++;
-      } catch (e) {
-        try {
-          groupEl.remove();
-          removed++;
-        } catch {
-          Log.groups.warn(
-            "Could not remove an empty tab group via API or direct DOM removal.",
-            e,
-          );
-        }
-      }
+/** The groups the planned tabs are in now, by normalised name. */
+const existingGroups = (tabs: ZenTab[]): Map<string, ZenTabGroup> => {
+  const byName = new Map<string, ZenTabGroup>();
+  for (const { group } of tabs) {
+    const name = normalizeName(getGroupName(group));
+    if (group && name && !byName.has(name)) {
+      byName.set(name, group);
     }
+  }
+  return byName;
+};
 
-    if (removed) {
-      Log.groups.debug(
-        `Removed ${removed} empty group(s) from the active workspace.`,
+/**
+ * Make the sidebar match the plan. Name-matched groups are kept in place and
+ * only gain the tabs they lack (TIDY-7); abandoned groups are dissolved before
+ * anything new is built, so old and new are never on screen together (TIDY-9).
+ */
+export const applyPlan = (plan: PlannedGroup<ZenTab>[]): PlanOutcome => {
+  if (typeof gBrowser.addTabGroup !== "function") {
+    throw new Error("gBrowser.addTabGroup is unavailable in this Zen build.");
+  }
+  // Tabs may have closed while the model was thinking.
+  const live = plan
+    .map(({ name, tabs }) => ({
+      name,
+      key: normalizeName(name),
+      tabs: tabs.filter(isAlive),
+    }))
+    .filter((planned) => planned.tabs.length > 0);
+
+  const existing = existingGroups(live.flatMap((planned) => planned.tabs));
+  const keptNames = new Set(live.map((planned) => planned.key));
+  const kept = new Map<string, ZenTabGroup>();
+  for (const [name, group] of existing) {
+    if (keptNames.has(name)) {
+      kept.set(name, group);
+    } else {
+      // Blank the label first so the dying group never paints its name again.
+      setGroupName(group, "");
+      dissolveGroup(group);
+    }
+  }
+
+  const nextColor = createPalette(
+    CONFIG.grouping.colors,
+    [...kept.values()].map(getGroupColor),
+  );
+  const outcome: PlanOutcome = { realized: 0, failed: 0 };
+  for (const { name, key, tabs } of live) {
+    const group = kept.get(key);
+    if (group) {
+      joinGroup(
+        group,
+        tabs.filter((tab) => tab.group !== group),
       );
+      outcome.realized++;
+    } else if (createGroup(name, tabs, nextColor())) {
+      outcome.realized++;
+    } else {
+      outcome.failed++;
     }
-    return removed;
-  },
+  }
+  return outcome;
+};
 
-  scheduleEmptyCheck(): void {
-    let tries = 0;
-    const tick = () => {
-      groups.removeEmpty();
-      if (++tries < CONFIG.timing.emptyCheckMaxTries) {
-        setTimeout(tick, CONFIG.timing.emptyCheckIntervalMs);
-      }
-    };
-    setTimeout(tick, CONFIG.timing.emptyCheckDelayMs);
-  },
+// ---- empty groups (LIFECYCLE-1) --------------------------------------------
 
-  installEmptyWatcher(): void {
-    win.__zenTidyTabsEmptyWatcher?.disconnect?.();
-    const root = doc.getElementById("tabbrowser-tabs") || doc.documentElement;
-    let pending: ReturnType<typeof setTimeout> | null = null;
-    const observer = new MutationObserver(() => {
-      if (pending) {
-        return;
-      }
-      pending = setTimeout(() => {
-        pending = null;
-        groups.removeEmpty();
-      }, CONFIG.timing.emptyWatcherDebounceMs);
-    });
-    observer.observe(root, { childList: true, subtree: true });
-    win.__zenTidyTabsEmptyWatcher = observer;
-    Log.groups.debug(
-      "Empty-group watcher installed on",
-      `${dom.describe(root)}.`,
-    );
-  },
+const removeEmptyGroups = (): void => {
+  const scope = activeSection() ?? doc;
+  for (const group of scope.querySelectorAll<ZenTabGroup>("tab-group")) {
+    const isRenaming = group.querySelector(`.${CONFIG.ui.editingLabelClass}`);
+    if (!hasLiveTabs(group) && !isRenaming) {
+      removeGroup(group);
+    }
+  }
+};
+
+/**
+ * Sweep a few times shortly after a tidy: Zen settles emptied groups
+ * asynchronously.
+ */
+export const sweepEmptyGroupsSoon = (): void => {
+  const { emptyCheckDelayMs, emptyCheckIntervalMs, emptyCheckMaxTries } =
+    CONFIG.timing;
+  for (let i = 0; i < emptyCheckMaxTries; i++) {
+    setTimeout(removeEmptyGroups, emptyCheckDelayMs + i * emptyCheckIntervalMs);
+  }
+};
+
+/** Dissolve groups as they empty out, however that happens. */
+export const watchForEmptyGroups = (): void => {
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  const observer = new MutationObserver(() => {
+    pending ??= setTimeout(() => {
+      pending = undefined;
+      removeEmptyGroups();
+    }, CONFIG.timing.emptyWatcherDebounceMs);
+  });
+  observer.observe(
+    doc.getElementById("tabbrowser-tabs") ?? doc.documentElement,
+    { childList: true, subtree: true },
+  );
+  onTeardown(() => {
+    observer.disconnect();
+    clearTimeout(pending);
+  });
 };

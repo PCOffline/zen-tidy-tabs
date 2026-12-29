@@ -33,6 +33,27 @@ export interface GroupingPlan {
 }
 
 /** How an interaction was performed: a real WebDriver action or a dispatched DOM event. */
+/** The parts of an OpenRouter chat-completion request the specs assert on. */
+export interface RequestBody {
+  messages?: { role: string; content: string }[];
+  model?: string;
+  temperature?: number;
+  seed?: number;
+  max_tokens?: number;
+  response_format?: {
+    type?: string;
+    json_schema?: { name?: string; strict?: boolean; schema?: unknown };
+  };
+}
+
+/** One tab as it appears in the `<tabs>` block of the prompt. */
+export interface SnapshotEntry {
+  i: number;
+  title: string;
+  url?: string;
+  group?: string;
+}
+
 export type InteractionKind = "native" | "dispatched";
 
 /**
@@ -408,6 +429,9 @@ export class ZenDriver {
    */
   async reset(): Promise<void> {
     await this.restoreFetch();
+    // The native panel is shared by the whole worker; one that is still open or
+    // hiding makes the next test's openPopup silently do nothing.
+    await this.closeEditPanel();
     await this.exec(
       (cfg: {
         overlayId: string;
@@ -450,7 +474,7 @@ export class ZenDriver {
             // ignore tabs that refuse to close; reset is best effort
           }
         }
-        for (const g of document.querySelectorAll<MozTabGroup>("tab-group")) {
+        for (const g of document.querySelectorAll<ZenTabGroup>("tab-group")) {
           try {
             if (typeof gBrowser.removeTabGroup === "function") {
               gBrowser.removeTabGroup(g);
@@ -549,7 +573,7 @@ export class ZenDriver {
   openIneligibleTabs(): Promise<number> {
     return this.exec(() => {
       const principal = Services.scriptSecurityManager.getSystemPrincipal();
-      const add = (attr?: string): MozTab => {
+      const add = (attr?: string): ZenTab => {
         const url = "data:text/html,<title>Ineligible</title>";
         const tab =
           typeof gBrowser.addTrustedTab === "function"
@@ -572,7 +596,7 @@ export class ZenDriver {
     const ok = await this.exec(
       (groupLabel: string, groupColor: string, count: number) => {
         const principal = Services.scriptSecurityManager.getSystemPrincipal();
-        const ts: MozTab[] = [];
+        const ts: ZenTab[] = [];
         for (let i = 0; i < count; i++) {
           const url = `data:text/html,<title>${encodeURIComponent(`${groupLabel} ${i}`)}</title>`;
           ts.push(
@@ -581,7 +605,7 @@ export class ZenDriver {
               : gBrowser.addTab(url, { triggeringPrincipal: principal }),
           );
         }
-        let g: MozTabGroup | null = null;
+        let g: ZenTabGroup | null = null;
         try {
           g = gBrowser.addTabGroup(ts, {
             label: groupLabel,
@@ -628,7 +652,7 @@ export class ZenDriver {
   /** Labels of all live tab groups. */
   groupLabels(): Promise<string[]> {
     return this.exec(() =>
-      [...document.querySelectorAll<MozTabGroup>("tab-group")].map((g) =>
+      [...document.querySelectorAll<ZenTabGroup>("tab-group")].map((g) =>
         (g.label || g.getAttribute("label") || "").trim(),
       ),
     );
@@ -639,7 +663,7 @@ export class ZenDriver {
     return this.exec(
       (labelSel: string, want: string) => {
         for (const lab of document.querySelectorAll(labelSel)) {
-          const g = lab.closest<MozTabGroup>("tab-group");
+          const g = lab.closest<ZenTabGroup>("tab-group");
           if (!g) {
             continue;
           }
@@ -657,7 +681,7 @@ export class ZenDriver {
   /** Number of live tabs inside the group whose label === `label`. */
   groupTabCount(label: string): Promise<number> {
     return this.exec((want: string) => {
-      for (const g of document.querySelectorAll<MozTabGroup>("tab-group")) {
+      for (const g of document.querySelectorAll<ZenTabGroup>("tab-group")) {
         const l = (g.label || g.getAttribute("label") || "").trim();
         if (l === want) {
           const list = g.tabs || g.querySelectorAll("tab, .tabbrowser-tab");
@@ -671,7 +695,7 @@ export class ZenDriver {
   /** The `color` of the group whose label === `label`, or "" if none matches. */
   groupColor(label: string): Promise<string> {
     return this.exec((want: string) => {
-      for (const g of document.querySelectorAll<MozTabGroup>("tab-group")) {
+      for (const g of document.querySelectorAll<ZenTabGroup>("tab-group")) {
         const l = (g.label || g.getAttribute("label") || "").trim();
         if (l === want) {
           return (g.color || g.getAttribute("color") || "").trim();
@@ -684,12 +708,12 @@ export class ZenDriver {
   /** Close every tab inside the group whose label === `label`. */
   async closeGroupTabs(label: string): Promise<void> {
     await this.exec((want: string) => {
-      for (const g of document.querySelectorAll<MozTabGroup>("tab-group")) {
+      for (const g of document.querySelectorAll<ZenTabGroup>("tab-group")) {
         if ((g.label || g.getAttribute("label") || "").trim() !== want) {
           continue;
         }
         const list =
-          g.tabs || g.querySelectorAll<MozTab>("tab, .tabbrowser-tab");
+          g.tabs || g.querySelectorAll<ZenTab>("tab, .tabbrowser-tab");
         for (const t of [...list]) {
           try {
             gBrowser.removeTab(t, { animate: false });
@@ -727,12 +751,12 @@ export class ZenDriver {
     await this.exec(() => {
       const root =
         document.getElementById("tabbrowser-tabs") || document.documentElement;
-      const labelOf = (g: MozTabGroup) =>
+      const labelOf = (g: ZenTabGroup) =>
         (g.label || g.getAttribute("label") || "").trim();
       const scan = () => {
         const counts = new Map<string, number>();
         let labelled = 0;
-        for (const g of document.querySelectorAll<MozTabGroup>("tab-group")) {
+        for (const g of document.querySelectorAll<ZenTabGroup>("tab-group")) {
           const l = labelOf(g);
           if (!l) {
             continue;
@@ -863,7 +887,7 @@ export class ZenDriver {
         for (const g of document.querySelectorAll(groupSel)) {
           if (
             (
-              (g as MozTabGroup).label ||
+              (g as ZenTabGroup).label ||
               g.getAttribute("label") ||
               ""
             ).trim() === want
@@ -953,7 +977,7 @@ export class ZenDriver {
       ) => {
         let target: HTMLElement | null = null;
         for (const lab of document.querySelectorAll<HTMLElement>(labelSel)) {
-          const g = lab.closest<MozTabGroup>("tab-group");
+          const g = lab.closest<ZenTabGroup>("tab-group");
           if (g && (g.label || g.getAttribute("label") || "").trim() === want) {
             target = lab;
             break;
@@ -1008,7 +1032,7 @@ export class ZenDriver {
       (groupSel: string, inputSel: string, stripSel: string, want: string) => {
         const strip = document.querySelector(stripSel);
         const stripW = strip ? strip.getBoundingClientRect().width : 0;
-        for (const g of document.querySelectorAll<MozTabGroup>(groupSel)) {
+        for (const g of document.querySelectorAll<ZenTabGroup>(groupSel)) {
           if ((g.label || g.getAttribute("label") || "").trim() !== want) {
             continue;
           }
@@ -1034,7 +1058,7 @@ export class ZenDriver {
   async setInlineValue(label: string, text: string): Promise<void> {
     await this.exec(
       (groupSel: string, inputSel: string, want: string, value: string) => {
-        for (const g of document.querySelectorAll<MozTabGroup>(groupSel)) {
+        for (const g of document.querySelectorAll<ZenTabGroup>(groupSel)) {
           if ((g.label || g.getAttribute("label") || "").trim() !== want) {
             continue;
           }
@@ -1064,7 +1088,7 @@ export class ZenDriver {
   labelIsEditing(label: string): Promise<boolean> {
     return this.exec(
       (groupSel: string, inputSel: string, want: string) => {
-        for (const g of document.querySelectorAll<MozTabGroup>(groupSel)) {
+        for (const g of document.querySelectorAll<ZenTabGroup>(groupSel)) {
           if ((g.label || g.getAttribute("label") || "").trim() !== want) {
             continue;
           }
@@ -1091,7 +1115,7 @@ export class ZenDriver {
   inlineInputExists(label: string): Promise<boolean> {
     return this.exec(
       (groupSel: string, inputSel: string, want: string) => {
-        for (const g of document.querySelectorAll<MozTabGroup>(groupSel)) {
+        for (const g of document.querySelectorAll<ZenTabGroup>(groupSel)) {
           if ((g.label || g.getAttribute("label") || "").trim() !== want) {
             continue;
           }
@@ -1174,7 +1198,7 @@ export class ZenDriver {
     await this.exec(
       (groupSel: string, inputSel: string, want: string, name: string) => {
         let input: HTMLInputElement | null = null;
-        for (const g of document.querySelectorAll<MozTabGroup>(groupSel)) {
+        for (const g of document.querySelectorAll<ZenTabGroup>(groupSel)) {
           if ((g.label || g.getAttribute("label") || "").trim() === want) {
             input = g.querySelector<HTMLInputElement>(inputSel);
             break;
@@ -1210,7 +1234,7 @@ export class ZenDriver {
     await this.exec(
       (groupSel: string, inputSel: string, want: string, typedText: string) => {
         let input: HTMLInputElement | null = null;
-        for (const g of document.querySelectorAll<MozTabGroup>(groupSel)) {
+        for (const g of document.querySelectorAll<ZenTabGroup>(groupSel)) {
           if ((g.label || g.getAttribute("label") || "").trim() === want) {
             input = g.querySelector<HTMLInputElement>(inputSel);
             break;
@@ -1363,7 +1387,7 @@ export class ZenDriver {
   rightClickInlineInput(label: string): Promise<boolean> {
     return this.exec(
       (groupSel: string, inputSel: string, want: string) => {
-        for (const g of document.querySelectorAll<MozTabGroup>(groupSel)) {
+        for (const g of document.querySelectorAll<ZenTabGroup>(groupSel)) {
           if ((g.label || g.getAttribute("label") || "").trim() !== want) {
             continue;
           }
@@ -2140,33 +2164,22 @@ export class ZenDriver {
   }
 
   /** Parsed JSON of the most recent stubbed request body (TIDY-15, TIDY-16, TIDY-18). */
-  async lastRequestJson(): Promise<{
-    messages?: { role: string; content: string }[];
-    temperature?: number;
-    seed?: number;
-    max_tokens?: number;
-    response_format?: {
-      type?: string;
-      json_schema?: { name?: string; strict?: boolean; schema?: unknown };
-    };
-  }> {
+  async lastRequestJson(): Promise<RequestBody> {
     const body = await this.lastRequestBody();
     if (!body) {
       throw new Error("no request body was captured by the fetch stub");
     }
-    return JSON.parse(body);
+    return JSON.parse(body) as RequestBody;
   }
 
   /** The `<tabs>` snapshot array embedded in the most recent request prompt. */
-  async lastRequestSnapshot(): Promise<
-    { i: number; title: string; url?: string; group?: string }[]
-  > {
+  async lastRequestSnapshot(): Promise<SnapshotEntry[]> {
     const prompt = await this.lastRequestPrompt();
     const match = prompt.match(/<tabs>\s*([\s\S]*?)\s*<\/tabs>/);
     if (!match || match[1] === undefined) {
       throw new Error("prompt did not contain a <tabs> snapshot block");
     }
-    return JSON.parse(match[1]);
+    return JSON.parse(match[1]) as SnapshotEntry[];
   }
 
   /** How many times the installed fetch stub has been invoked. */

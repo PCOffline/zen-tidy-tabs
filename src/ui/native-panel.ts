@@ -1,73 +1,55 @@
-import { CONFIG } from "../config";
-import { getGroupName } from "../dom";
-import { doc, gBrowser, win } from "../env";
-import { groups } from "../groups";
-import { Log } from "../logger";
+import { CONFIG } from "../config.ts";
+import { getGroupName } from "../dom.ts";
+import { doc, gBrowser } from "../env.ts";
+import { dissolveGroup } from "../groups.ts";
+import { onTeardown } from "../lifecycle.ts";
+import { Log } from "../logger.ts";
 
-export const nativePanel = {
-  customize(): void {
-    if (CONFIG.panel.hideSaveAndClose) {
-      nativePanel.hideSaveAndClose();
-    }
-    if (CONFIG.panel.overrideUngroup) {
-      nativePanel.installUngroupOverride();
-    }
-  },
+let overridesUngroup = false;
 
-  hideSaveAndClose(): void {
-    const btn = doc.getElementById(
-      CONFIG.panel.ids.saveAndClose,
-    ) as HTMLElement | null;
-    if (btn) {
-      btn.hidden = true;
-    }
-  },
-
-  installUngroupOverride(): void {
-    if (win.__zenTidyTabsPanelOverride) {
+/** Zen's own "Ungroup tabs" action is inert, so perform it here (PANEL-4). */
+const overrideUngroup = (menu: ZenTabGroupMenu): void => {
+  const { panel } = menu;
+  if (!panel || overridesUngroup) {
+    return;
+  }
+  const onCommand = (e: Event) => {
+    const isUngroup =
+      (e.target as Element | null)?.id === CONFIG.panel.ids.ungroup;
+    const group = menu.activeGroup;
+    if (!isUngroup) {
       return;
     }
-    const panel = gBrowser.tabGroupMenu?.panel;
-    if (!panel) {
-      return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (group) {
+      const name = getGroupName(group);
+      const count = dissolveGroup(group);
+      Log.user.info(`Ungrouped ${count} tab(s) from "${name}".`);
+      menu.close();
     }
-    const onCommand = (e: Event) => {
-      if ((e.target as Element)?.id !== CONFIG.panel.ids.ungroup) {
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-      nativePanel.ungroup(gBrowser.tabGroupMenu?.activeGroup);
-    };
-    panel.addEventListener("command", onCommand, true);
-    win.__zenTidyTabsPanelOverride = { panel, onCommand };
-    Log.user.debug("Installed 'Ungroup tabs' override on the native panel.");
-  },
+  };
+  panel.addEventListener("command", onCommand, true);
+  onTeardown(() => panel.removeEventListener("command", onCommand, true));
+  overridesUngroup = true;
+};
 
-  uninstall(): void {
-    const prev = win.__zenTidyTabsPanelOverride;
-    if (!prev) {
-      return;
+/** Open Zen's native group edit panel with our corrections applied (SPEC §4). */
+export const openNativePanel = (group: ZenTabGroup): void => {
+  const menu = gBrowser.tabGroupMenu;
+  if (!menu) {
+    Log.user.error("This Zen build has no native group edit panel.");
+    return;
+  }
+  // Open first: Zen creates the panel lazily.
+  menu.openEditModal(group);
+  if (CONFIG.panel.hideSaveAndClose) {
+    const button = doc.getElementById(CONFIG.panel.ids.saveAndClose);
+    if (button) {
+      button.hidden = true;
     }
-    try {
-      prev.panel.removeEventListener("command", prev.onCommand, true);
-    } catch {
-      /* panel already torn down */
-    }
-    win.__zenTidyTabsPanelOverride = null;
-  },
-
-  ungroup(group: ZenTabGroup | null | undefined): void {
-    if (!group) {
-      return;
-    }
-    const name = getGroupName(group);
-    const detached = groups.detachAndDissolve(group, `ungrouping "${name}"`);
-    try {
-      gBrowser.tabGroupMenu?.close?.();
-    } catch {
-      /* panel may already be gone */
-    }
-    Log.user.info(`Ungrouped ${detached} tab(s) from "${name}".`);
-  },
+  }
+  if (CONFIG.panel.overrideUngroup) {
+    overrideUngroup(menu);
+  }
 };

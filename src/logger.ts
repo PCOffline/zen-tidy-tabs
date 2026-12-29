@@ -1,21 +1,22 @@
-import { CONFIG } from "./config";
+import { CONFIG } from "./config.ts";
+
+type LogFn = (...args: unknown[]) => void;
 
 interface Logger {
-  info(...args: unknown[]): void;
-  warn(...args: unknown[]): void;
-  error(...args: unknown[]): void;
-  debug(...args: unknown[]): void;
+  info: LogFn;
+  warn: LogFn;
+  error: LogFn;
+  /** Silent unless `CONFIG.debug` is on. */
+  debug: LogFn;
 }
 
-const PREFIX = "[Zen Tidy Tabs]";
-
 const makeLogger = (stage: string): Logger => {
-  const tag = `${PREFIX} [${stage}]`;
+  const tag = `[Zen Tidy Tabs] [${stage}]`;
   return {
-    info: (...args: unknown[]) => console.info(tag, ...args),
-    warn: (...args: unknown[]) => console.warn(tag, ...args),
-    error: (...args: unknown[]) => console.error(tag, ...args),
-    debug: (...args: unknown[]) => {
+    info: (...args) => console.info(tag, ...args),
+    warn: (...args) => console.warn(tag, ...args),
+    error: (...args) => console.error(tag, ...args),
+    debug: (...args) => {
       if (CONFIG.debug) {
         console.debug(tag, ...args);
       }

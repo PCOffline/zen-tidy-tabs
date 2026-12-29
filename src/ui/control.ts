@@ -1,158 +1,161 @@
-import { CONFIG } from "../config";
-import { dom, matchesClear } from "../dom";
-import { doc, LOAD_TOKEN, win } from "../env";
-import { Log } from "../logger";
-import { orchestrator } from "../orchestrator";
-import { ui } from "./settings";
+import { CONFIG } from "../config.ts";
+import {
+  activeSection,
+  activeWorkspaceEl,
+  clearControl,
+  describeElement,
+  firstNormalNode,
+  matchesClear,
+} from "../dom.ts";
+import { doc, win } from "../env.ts";
+import { onTeardown } from "../lifecycle.ts";
+import { Log } from "../logger.ts";
 
-export const control = {
-  build(twin: Element | null): HTMLElement {
-    const el = doc.createElement(twin ? twin.tagName : "span");
-    el.id = CONFIG.ui.controlId;
-    el.textContent = CONFIG.ui.label;
-    el.setAttribute("label", CONFIG.ui.label);
-    el.setAttribute("tooltiptext", CONFIG.ui.tooltip);
-    el.title = CONFIG.ui.tooltip;
-    el.className = twin ? twin.className : "zen-tidy-tabs-fallback";
-    if (twin) {
-      el.classList.remove(CONFIG.ui.clearButtonClass);
-      el.dataset.twin = "1";
-    }
+interface ControlHandlers {
+  /** Left-click or XUL command (CONTROL-3). */
+  onTidy(): void;
+  /** Right-click (CONTROL-5). */
+  onSettings(): void;
+}
 
-    const tidy = (e: Event) => {
+let handlers: ControlHandlers | undefined;
+let followingWorkspaces = false;
+
+const currentControl = (): HTMLElement | null =>
+  doc.getElementById(CONFIG.ui.controlId);
+
+/** A twin copies Clear's element type and classes to inherit Zen's styling. */
+const buildControl = (clear: Element | null): HTMLElement => {
+  const el = doc.createElement(clear?.tagName ?? "span");
+  el.id = CONFIG.ui.controlId;
+  el.textContent = CONFIG.ui.label;
+  el.setAttribute("label", CONFIG.ui.label);
+  el.setAttribute("tooltiptext", CONFIG.ui.tooltip);
+  el.title = CONFIG.ui.tooltip;
+  if (clear) {
+    el.className = clear.className;
+    // Zen finds the real Clear control by this class (CONTROL-6).
+    el.classList.remove(CONFIG.ui.clearButtonClass);
+    el.dataset.twin = "1";
+  } else {
+    el.className = "zen-tidy-tabs-fallback";
+  }
+
+  const on = (type: string, handle: () => void) =>
+    el.addEventListener(type, (e) => {
       e.preventDefault();
       e.stopPropagation();
-      Log.user.debug("Tidy control activated (click / command).");
-      orchestrator.runTidy();
-    };
-    el.addEventListener("click", tidy);
-    el.addEventListener("command", tidy);
-    el.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      Log.user.debug("Tidy control right-clicked; opening settings.");
-      ui.settings();
+      handle();
     });
-    return el;
-  },
+  on("click", () => handlers?.onTidy());
+  on("command", () => handlers?.onTidy());
+  on("contextmenu", () => handlers?.onSettings());
+  return el;
+};
 
-  twinIsCurrent(): boolean {
-    const existing = doc.getElementById(CONFIG.ui.controlId);
-    if (!(existing?.dataset?.twin === "1" && existing.isConnected)) {
-      return false;
-    }
-    const clear = dom.clearControl();
-    return (
-      !!clear &&
-      existing.parentElement === clear.parentElement &&
-      existing.nextElementSibling === clear
-    );
-  },
+/** Cheap enough for every mouseover: inspects one sibling, no DOM sweep. */
+const isTwinInPlace = (): boolean => {
+  const el = currentControl();
+  return (
+    el?.dataset.twin === "1" &&
+    el.nextElementSibling !== null &&
+    matchesClear(el.nextElementSibling) &&
+    (activeWorkspaceEl()?.contains(el) ?? false)
+  );
+};
 
-  placeTwinIfClearPresent(): boolean {
-    if (control.twinIsCurrent()) {
-      return true;
-    }
-    const clear = dom.clearControl();
-    if (!clear?.parentElement) {
-      return false;
-    }
-    doc.getElementById(CONFIG.ui.controlId)?.remove();
-    clear.parentElement.insertBefore(control.build(clear), clear);
-    Log.dom.info(
-      `Tidy control mounted as a twin of the Clear button (${dom.describe(clear)}).`,
-    );
+const placeTwin = (): boolean => {
+  if (isTwinInPlace()) {
     return true;
-  },
+  }
+  const clear = clearControl();
+  if (!clear) {
+    return false;
+  }
+  currentControl()?.remove();
+  clear.before(buildControl(clear));
+  Log.dom.info(`Tidy control mounted beside ${describeElement(clear)}.`);
+  return true;
+};
 
-  installClearWatcher(): void {
-    const prev = win.__zenTidyTabsClearWatcher;
-    if (prev?.token === LOAD_TOKEN) {
-      return;
-    }
-    if (prev) {
-      prev.target.removeEventListener("mouseover", prev.handler, true);
-    }
+const placeFallback = (): boolean => {
+  const section = activeSection();
+  const existing = currentControl();
+  if (existing && (!section || section.contains(existing))) {
+    return true;
+  }
+  existing?.remove();
+  const anchor = section && firstNormalNode(section);
+  anchor?.before(buildControl(null));
+  return Boolean(anchor);
+};
 
-    const target = doc.documentElement as HTMLElement;
-    const handler = () => {
-      const existing = doc.getElementById(CONFIG.ui.controlId);
-      if (
-        existing?.dataset?.twin === "1" &&
-        existing.isConnected &&
-        existing.nextElementSibling &&
-        matchesClear(existing.nextElementSibling) &&
-        dom.activeWorkspaceEl()?.contains(existing)
-      ) {
-        return;
-      }
-      control.placeTwinIfClearPresent();
-    };
-    target.addEventListener("mouseover", handler, true);
-    win.__zenTidyTabsClearWatcher = { token: LOAD_TOKEN, target, handler };
-    Log.dom.debug(
-      "Clear-button hover watcher installed on",
-      `${dom.describe(target)}.`,
-    );
-  },
+/** Zen's workspace API appears some time after startup, so mounts retry this. */
+const followActiveWorkspace = (): void => {
+  const workspaces = win.gZenWorkspaces;
+  if (
+    followingWorkspaces ||
+    typeof workspaces?.addChangeListeners !== "function"
+  ) {
+    return;
+  }
+  const listener = () => {
+    mountControl();
+  };
+  workspaces.addChangeListeners(listener, { once: false });
+  onTeardown(() => workspaces.removeChangeListeners(listener));
+  followingWorkspaces = true;
+};
 
-  installWorkspaceWatcher(): void {
-    const prev = win.__zenTidyTabsWorkspaceWatcher;
-    if (prev?.token === LOAD_TOKEN) {
-      return;
-    }
-    const zw = win.gZenWorkspaces;
-    if (typeof zw?.addChangeListeners !== "function") {
-      return;
-    }
-    if (prev) {
-      zw.removeChangeListeners?.(prev.listener);
-    }
-    const listener = () => control.mount();
-    zw.addChangeListeners(listener, { once: false });
-    win.__zenTidyTabsWorkspaceWatcher = { token: LOAD_TOKEN, listener };
-    Log.dom.debug(
-      "Workspace-change watcher installed; Tidy control will follow the active workspace.",
-    );
-  },
+/**
+ * Put the Tidy control in the active workspace, beside Clear when there is one
+ * (CONTROL-2, CONTROL-7). Idempotent; false means Zen isn't ready for it yet.
+ */
+export const mountControl = (): boolean => {
+  followActiveWorkspace();
+  return placeTwin() || placeFallback();
+};
 
-  mount(): boolean {
-    control.installClearWatcher();
-    control.installWorkspaceWatcher();
-    if (control.placeTwinIfClearPresent()) {
-      return true;
-    }
+/** Mount the control and keep it mounted for the life of this load. */
+export const installControl = (controlHandlers: ControlHandlers): void => {
+  handlers = controlHandlers;
+  onTeardown(() => currentControl()?.remove());
 
-    const existing = doc.getElementById(CONFIG.ui.controlId);
-    const section = dom.activeSection();
-    if (existing && section && !section.contains(existing)) {
-      existing.remove();
-    }
+  // Clear can appear at any time, always before the pointer can reach it.
+  const onMouseOver = () => {
+    placeTwin();
+  };
+  const root = doc.documentElement;
+  root.addEventListener("mouseover", onMouseOver, true);
+  onTeardown(() => root.removeEventListener("mouseover", onMouseOver, true));
 
-    if (!doc.getElementById(CONFIG.ui.controlId)) {
-      const anchor = section && dom.firstNormalNode(section);
-      if (anchor?.parentElement) {
-        anchor.parentElement.insertBefore(control.build(null), anchor);
-        Log.dom.info(
-          "Tidy control mounted via separator fallback (hover to reveal; will upgrade to a Clear twin when one appears).",
-        );
-        return true;
-      }
+  if (mountControl()) {
+    return;
+  }
+  const { mountRetryMs, mountMaxAttempts } = CONFIG.timing;
+  let attempts = 0;
+  const timer = setInterval(() => {
+    const mounted = mountControl();
+    if (mounted || ++attempts >= mountMaxAttempts) {
+      clearInterval(timer);
     }
-
-    Log.dom.debug(
-      "No mount target available yet; will retry or wait for a hover.",
-    );
-    return !!doc.getElementById(CONFIG.ui.controlId);
-  },
-
-  setBusy(busy: boolean): void {
-    const el = doc.getElementById(CONFIG.ui.controlId);
-    if (!el) {
-      return;
+    if (!mounted && attempts >= mountMaxAttempts) {
+      Log.dom.warn(
+        "Tidy control not placed yet; it will appear when you hover the tab separator.",
+      );
     }
-    el.textContent = busy ? CONFIG.ui.busyLabel : CONFIG.ui.label;
-    el.setAttribute("label", busy ? CONFIG.ui.busyLabel : CONFIG.ui.label);
-    el.style.pointerEvents = busy ? "none" : "";
-  },
+  }, mountRetryMs);
+  onTeardown(() => clearInterval(timer));
+};
+
+/** Show whether a run is in progress (CONTROL-4). */
+export const setBusy = (busy: boolean): void => {
+  const el = currentControl();
+  if (!el) {
+    return;
+  }
+  const label = busy ? CONFIG.ui.busyLabel : CONFIG.ui.label;
+  el.textContent = label;
+  el.setAttribute("label", label);
+  el.style.pointerEvents = busy ? "none" : "";
 };

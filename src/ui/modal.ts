@@ -1,88 +1,82 @@
-import { CONFIG } from "../config";
-import { doc } from "../env";
-import { make } from "./make";
+import { CONFIG } from "../config.ts";
+import { doc } from "../env.ts";
+import { onTeardown } from "../lifecycle.ts";
+import { make } from "./make.ts";
 
-export const modal = {
-  keyHandler: null as ((e: KeyboardEvent) => void) | null,
+const FOCUSABLE =
+  "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])";
 
-  open(title: string): {
-    overlay: HTMLElement;
-    body: HTMLElement;
-    footer: HTMLElement;
-  } {
-    modal.close();
+let dismiss: (() => void) | undefined;
 
-    const overlay = make.el("div", "zen-tidy-tabs-overlay");
-    overlay.id = CONFIG.ui.overlayId;
-
-    const panel = make.el("div", "zen-tidy-tabs-modal");
-    panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-modal", "true");
-    panel.setAttribute("aria-label", title);
-
-    const header = make.el("div", "zen-tidy-tabs-modal-header");
-    header.append(make.el("div", "zen-tidy-tabs-modal-title", title));
-    const closeBtn = make.el("button", "zen-tidy-tabs-modal-close", "✕");
-    closeBtn.setAttribute("aria-label", "Close");
-    closeBtn.addEventListener("click", modal.close);
-    header.append(closeBtn);
-
-    const body = make.el("div", "zen-tidy-tabs-modal-body");
-    const footer = make.el("div", "zen-tidy-tabs-modal-footer");
-    panel.append(header, body, footer);
-    overlay.append(panel);
-
-    overlay.addEventListener("mousedown", (e) => {
-      if (e.target === overlay) {
-        modal.close();
-      }
-    });
-    modal.keyHandler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        modal.close();
-      } else if (e.key === "Tab") {
-        modal.trapFocus(e, panel);
-      }
-    };
-    doc.addEventListener("keydown", modal.keyHandler, true);
-
-    (doc.documentElement || doc.body).appendChild(overlay);
-    requestAnimationFrame(() => overlay.classList.add("open"));
-    return { overlay, body, footer };
-  },
-
-  trapFocus(e: KeyboardEvent, panel: HTMLElement): void {
-    const focusable = [
-      ...panel.querySelectorAll(
-        "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
-      ),
-    ].filter((el): el is HTMLElement => {
-      const htmlEl = el as HTMLElement;
-      return (
-        !(htmlEl as HTMLInputElement).disabled && htmlEl.offsetParent !== null
-      );
-    });
-    if (focusable.length === 0) {
-      return;
-    }
-
-    const first = focusable[0] as HTMLElement;
-    const last = focusable[focusable.length - 1] as HTMLElement;
-    const active = doc.activeElement;
-    if (e.shiftKey && (active === first || !panel.contains(active))) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && active === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  },
-
-  close(): void {
-    if (modal.keyHandler) {
-      doc.removeEventListener("keydown", modal.keyHandler, true);
-      modal.keyHandler = null;
-    }
-    doc.getElementById(CONFIG.ui.overlayId)?.remove();
-  },
+const trapFocus = (e: KeyboardEvent, panel: HTMLElement): void => {
+  const focusable = [
+    ...panel.querySelectorAll<HTMLInputElement>(FOCUSABLE),
+  ].filter((el) => !el.disabled && el.offsetParent !== null);
+  const active = doc.activeElement;
+  const leavingBackward =
+    e.shiftKey && (active === focusable[0] || !panel.contains(active));
+  const leavingForward = !e.shiftKey && active === focusable.at(-1);
+  if (leavingBackward || leavingForward) {
+    e.preventDefault();
+    focusable.at(leavingBackward ? -1 : 0)?.focus();
+  }
 };
+
+export const closeModal = (): void => {
+  dismiss?.();
+};
+
+/**
+ * Open a modal, replacing any open one. ✕, Escape, and a press outside the
+ * panel close it, and focus stays inside while it is up (SETTINGS-3).
+ */
+export const openModal = (
+  title: string,
+): { body: HTMLElement; footer: HTMLElement } => {
+  closeModal();
+
+  const overlay = make.el("div", "zen-tidy-tabs-overlay");
+  overlay.id = CONFIG.ui.overlayId;
+  const panel = make.el("div", "zen-tidy-tabs-modal");
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  panel.setAttribute("aria-label", title);
+
+  const header = make.el("div", "zen-tidy-tabs-modal-header");
+  const closeButton = make.el("button", "zen-tidy-tabs-modal-close", "✕");
+  closeButton.setAttribute("aria-label", "Close");
+  closeButton.addEventListener("click", closeModal);
+  header.append(
+    make.el("div", "zen-tidy-tabs-modal-title", title),
+    closeButton,
+  );
+  const body = make.el("div", "zen-tidy-tabs-modal-body");
+  const footer = make.el("div", "zen-tidy-tabs-modal-footer");
+  panel.append(header, body, footer);
+  overlay.append(panel);
+
+  overlay.addEventListener("mousedown", (e) => {
+    if (e.target === overlay) {
+      closeModal();
+    }
+  });
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      closeModal();
+    } else if (e.key === "Tab") {
+      trapFocus(e, panel);
+    }
+  };
+  doc.addEventListener("keydown", onKeyDown, true);
+  dismiss = () => {
+    dismiss = undefined;
+    doc.removeEventListener("keydown", onKeyDown, true);
+    overlay.remove();
+  };
+
+  doc.documentElement.append(overlay);
+  requestAnimationFrame(() => overlay.classList.add("open"));
+  return { body, footer };
+};
+
+onTeardown(closeModal);
