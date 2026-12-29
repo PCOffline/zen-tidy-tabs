@@ -1,8 +1,9 @@
 # Zen Tidy Tabs — Behaviour Specification
 
 This document is the **single source of truth** for what Zen Tidy Tabs does. Every
-behaviour the product guarantees is listed here with a stable ID. The end-to-end
-tests under `tests/specs/` exist to verify these clauses and nothing else.
+behaviour the product guarantees is listed here with a stable ID. The tests exist to
+verify these clauses and nothing else: `tests/unit/*.test.ts` for rules that need no
+browser, `tests/specs/*.spec.ts` for everything a real Zen has to show.
 
 > [!IMPORTANT]
 > **Change protocol.** A behaviour does not exist until it is written here, and a
@@ -12,7 +13,7 @@ tests under `tests/specs/` exist to verify these clauses and nothing else.
 
 Each clause carries:
 
-- a **stable ID** (e.g. `BADGE-2`) that tests reference in their title or a comment;
+- a **stable ID** (e.g. `BADGE-2`) that tests can reference in a comment;
 - a **Verified by** line naming the test(s) that prove it, or `Unverified` if no
   automated test covers it yet (these are gaps, not permission to skip the SPEC).
 
@@ -83,9 +84,9 @@ in-place HTML input the script swaps in for the badge.
 
 - **TIDY-4** — **Minimum of 3 eligible tabs.** With fewer than 3, the run aborts *before*
   contacting the model (no network call, no group creation) and notifies the user.
-  _Verified by: `min-tabs.spec.ts › refuses to tidy below the minimum and never calls the
-  model`, `› refuses at one tab below the minimum`, and `› proceeds at exactly the minimum
-  and reaches the model`._
+  _Verified by: `min-tabs.spec.ts › refuses to tidy 1 tab(s) and never calls the model`,
+  `› refuses to tidy 2 tab(s) and never calls the model`, and
+  `› proceeds at exactly the minimum`._
 
 - **TIDY-5** — The model receives a compact snapshot, one entry per eligible tab:
   `{ i, title, url?, group? }`.
@@ -96,10 +97,9 @@ in-place HTML input the script swaps in for the badge.
     sent.**
   - `group` is included **only** for tabs that are already in a group, and carries that
     group's current name as a *hint* for keeping existing groupings stable (§2 TIDY-7).
-  _Verified by: `snapshot.spec.ts › the snapshot has the documented shape and strips query
-  strings`, `› already-grouped tabs carry their group name and ungrouped tabs do not`,
-  `› the urlmode preference controls whether a url is sent`, and
-  `› compact urlmode sends the hostname only`._
+  _Verified by: `snapshot.spec.ts › describes each eligible tab, with its group when it has one`,
+  `› the urlmode preference decides what is sent of a tab's address`, and
+  `tab-url.test.ts › formatTabUrl` (every mode)._
 
 - **TIDY-6** — The prompt caps the number of groups at `clamp(ceil(tabCount / 3), 2, 8)`
   and instructs the model to group by what the user is *doing*, name groups in 1–3 words
@@ -110,9 +110,8 @@ in-place HTML input the script swaps in for the badge.
   `Chicken Recipes`, `World of Tanks`) — never when it merely re-describes that one tab.
   When a tab fits no reasonable category, or many tabs are mutually unrelated, they go into
   an **`Other`** group, which is a genuine last resort.
-  _Verified by: `prompt.spec.ts › caps the group count (floor) at clamp(ceil(tabCount/3), 2, 8)`,
-  `› scales the group count cap with the tab count`, `› caps the group count (ceiling) at
-  maxGroups (8)`, and `› carries the grouping and naming rubric`._
+  _Verified by: `prompt.test.ts › caps the group count at clamp(ceil(tabCount / 3), 2, 8)` and
+  `› carries the grouping and naming rubric`._
 
 - **TIDY-7** — **Stability of existing groups.** When existing groups are present, the
   prompt instructs the model to keep a sensible existing group, reuse its *exact* name,
@@ -121,10 +120,9 @@ in-place HTML input the script swaps in for the badge.
   group is **kept in place** — its position and colour are preserved and only the tabs
   that actually changed are moved in. Genuinely new groups are created; existing groups
   the plan abandons are dissolved.
-  _Verified by: `tidying.spec.ts › a re-tidy keeps a name-matched group in place (position +
-  colour)` (a name-matched group keeps its colour and position while only the changed tab
-  moves in) and `› re-tidying never paints the old groups beneath the new ones` (the
-  reconcile/dissolve path for the groups the plan abandons)._
+  _Verified by: `prompt.test.ts › asks to keep existing groups only when there are some`,
+  `tidying.spec.ts › a re-tidy keeps a name-matched group in place (position + colour)`, and
+  `› re-tidying never paints the old groups beneath the new ones` (abandoned groups)._
 
   > Note: position/colour are preserved only when the planned name matches an existing
   > group's name (case/space-insensitive). If the model renames a group, that group is
@@ -133,8 +131,9 @@ in-place HTML input the script swaps in for the badge.
 - **TIDY-8** — Plan parsing maps `{ groups: [{ name, tabs: [<index>] }] }` back to real
   tabs. Each tab index is used at most once. Any eligible tab the model omits is collected
   into the trailing **`Other`** group (see TIDY-13) so no tab is lost.
-  _Verified by: `tidying.spec.ts › tidying the tabs actually works` and
-  `› an omitted tab is folded into Other`._
+  _Verified by: `plan.test.ts › maps indices back to tabs, in plan order`,
+  `› folds tabs the model omitted into a trailing Other`, and
+  `tidying.spec.ts › tidying the tabs actually works`._
 
 - **TIDY-9** — Applying a plan **never nests** one group inside another, and **never shows
   the old groups stacked beneath the new ones** during a re-tidy (no husk flicker):
@@ -156,13 +155,13 @@ in-place HTML input the script swaps in for the badge.
 
 - **TIDY-11** — Eligible tabs are collected from the **active workspace only**: a tab that
   belongs to another workspace is never collected, even if it is otherwise eligible.
-  _Verified by: `workspace-collect.spec.ts › collects only the active workspace's tabs`._
+  _Verified by: `snapshot.spec.ts › collects only the active workspace's tabs`._
 
 - **TIDY-12** — A re-tidy reconsiders the *whole* active workspace, **including
   already-grouped tabs** (`collect(includeGrouped)`), so existing groups can be reorganised
   rather than left untouched. Status readouts collect ungrouped tabs only.
-  _Verified by: `tidying.spec.ts › re-tidying never paints the old groups beneath the new ones`
-  (re-tidies already-grouped tabs)._
+  _Verified by: `snapshot.spec.ts › describes each eligible tab, with its group when it has one` and
+  `tidying.spec.ts › re-tidying never paints the old groups beneath the new ones`._
 
 - **TIDY-13** — **Single-tab group budget.** A spray of one-tab groups is rarely
   meaningful, so plan parsing caps how many single-tab groups survive: the number of
@@ -171,7 +170,7 @@ in-place HTML input the script swaps in for the badge.
   exhausted; every tab from a surplus single-tab group, together with any tab the model
   omitted (TIDY-8), is folded into a single trailing **`Other`** group. `Other` is a last
   resort and **may itself hold a single tab**.
-  _Verified by: `tidying.spec.ts › collapses surplus single-tab groups into Other`._
+  _Verified by: `plan.test.ts › keeps at most as many single-tab groups as multi-tab groups`._
 
 - **TIDY-14** — **Each notification dismisses only itself.** A notification is
   auto-removed after its own display duration (`notifyDurationMs`). Showing a later
@@ -186,7 +185,7 @@ in-place HTML input the script swaps in for the badge.
   it (e.g. the Anthropic API, which has no seed parameter) silently ignore it, and
   byte-for-byte determinism is never guaranteed across the heterogeneous OpenRouter model
   pool.
-  _Verified by: `request.spec.ts › sends deterministic sampling parameters`._
+  _Verified by: `openrouter.test.ts › sends deterministic sampling parameters`._
 
 - **TIDY-16** — **Schema-enforced output contract.** The request asks the provider to
   constrain the reply to the grouping schema via Structured Outputs
@@ -195,8 +194,8 @@ in-place HTML input the script swaps in for the badge.
   the contract **degrades gracefully** on an HTTP 400 rejection, in order:
   `json_schema → json_object → none`. Plan parsing (TIDY-8) remains the sole authority on
   index hygiene regardless of which contract the provider accepted.
-  _Verified by: `request.spec.ts › requests schema-enforced structured output` and
-  `› degrades to a looser output contract when the model rejects json_schema`._
+  _Verified by: `openrouter.test.ts › requests schema-enforced structured output` and
+  `› loosens the output contract each time the model rejects it`._
 
 - **TIDY-17** — **Truncated- and empty-response handling.** If the reply is cut off by the
   output token limit (`finish_reason: "length"`), the run fails with a message that names the
@@ -206,13 +205,13 @@ in-place HTML input the script swaps in for the badge.
   fails with the empty-completion error (which points at a concrete instruct model). The
   reasoning text is **never** fed to the JSON parser, even when it happens to contain a
   `{…}` block.
-  _Verified by: `request.spec.ts › fails clearly when the model response is truncated` and
-  `› rejects a reasoning-only reply instead of parsing the reasoning prose`._
+  _Verified by: `openrouter.test.ts › names truncation when the reply hits the token limit` and
+  `› rejects a reasoning-only reply instead of using the reasoning`._
 
 - **TIDY-18** — **Prompt placement.** The role, grouping rubric, hard constraints, output
   schema, and worked examples are sent as the **system** message; the per-run tab snapshot
   (TIDY-5) is the **user** message, wrapped in `<tabs>` tags as the only variable input.
-  _Verified by: `request.spec.ts › puts the rubric in the system message and the snapshot in the user message`._
+  _Verified by: `prompt.test.ts › puts the snapshot, and only the snapshot, in the user message`._
 
 - **TIDY-19** — **Distinct group colours.** When a plan is applied, every **new** group is
   given a colour that differs from every kept group's colour and from every other new
@@ -221,7 +220,9 @@ in-place HTML input the script swaps in for the badge.
   skipping colours already in use — regardless of the order new and kept groups appear in
   the plan. Once the plan needs more distinct groups than the palette holds, colours repeat
   predictably (the palette is reused in order) rather than failing.
-  _Verified by: `tidying.spec.ts › a re-tidy never gives a new group a kept group's colour`._
+  _Verified by: `palette.test.ts › skips colours already in use`,
+  `› repeats the palette in order once it runs out`, and
+  `tidying.spec.ts › a re-tidy never gives a new group a kept group's colour`._
 
 - **TIDY-20** — **Robust to malformed model output.** Plan parsing treats the model reply as
   untrusted: a single malformed group entry degrades gracefully (at worst that group is
@@ -230,7 +231,10 @@ in-place HTML input the script swaps in for the badge.
   integer within range (`0 ≤ index < tab count`); a string index (`"2"`) and the same
   numeric index (`2`) collapse to one, so each tab is still used at most once (TIDY-8), and
   non-integer, negative, or out-of-range indices are dropped.
-  _Verified by: `tidying.spec.ts › tidies despite a non-string group name and duplicate string/number indices`._
+  _Verified by: `plan.test.ts › survives malformed entries beside a usable one`,
+  `› coerces a name that isn't a string and replaces an empty one`,
+  `› uses a tab only once, whether its index is a number or a string`, and
+  `› ignores indices that match no tab`._
 
 ---
 
@@ -270,7 +274,8 @@ in-place HTML input the script swaps in for the badge.
 - **BADGE-6** — **One editor at a time, no stuck edits.** Only one inline editor is ever
   active; re-clicking the same badge refocuses it. Rapid, repeated, double, or alternating
   left-clicks keep the badge inline and usable and never strand a half-open edit.
-  _Verified by: `group-badge.spec.ts › spam left-clicks…`, `› double left-click stays inline…`,
+  _Verified by: `group-badge.spec.ts › spam left-clicks keep the badge inline and never open the panel`,
+  `› double left-click stays inline and never opens the panel`, and
   `› erratic alternating clicks never leave a stuck inline edit`._
 
 - **BADGE-7** — **Click-away works over window-drag regions.** Zen's empty sidebar area
@@ -334,7 +339,7 @@ in-place HTML input the script swaps in for the badge.
   - A privacy note that describes what the selected `urlmode` sends (SETTINGS-6), and a
     link to `openrouter.ai/keys`.
   _Verified by: `settings.spec.ts › right-clicking the button opens the Zen Tidy Tabs configuration`
-  (API key field) and `› saved settings persist…` (model + both segmented controls)._
+  (API key field) and `› saved settings persist and are reflected when reopened` (model + both segmented controls)._
 
 - **SETTINGS-3** — **Save** persists every field to `about:config` prefs (§6), re-applies
   the label appearance immediately, closes the modal, and notifies. **Cancel**, the ✕
@@ -376,10 +381,7 @@ All settings live under `about:config` and are editable both there and via the m
 | `zen-tidy-tabs.urlmode` | `detailed` \| `compact` \| `minimal` | `detailed` | TIDY-5 |
 
 - **PREFS-1** — An unrecognised `urlmode` value falls back to `detailed`.
-  _Verified by: `snapshot.spec.ts › an unrecognised urlmode falls back to detailed`._
-
-_Verified by: `settings.spec.ts › saved settings persist and are reflected when reopened`
-(all four prefs round-trip)._
+  _Verified by: `snapshot.spec.ts › the urlmode preference decides what is sent of a tab's address`._
 
 ---
 

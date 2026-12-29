@@ -68,6 +68,11 @@ interface ZenBrowser {
   /** Tabs of the active workspace only. */
   tabs: ZenTab[];
   selectedTab: ZenTab;
+  tabContainer: {
+    /** The sidebar's groups and tabs, cached. */
+    dragAndDropElements: Element[];
+    _invalidateCachedTabs(): void;
+  };
   tabGroupMenu?: ZenTabGroupMenu | null;
   addTrustedTab(url: string): ZenTab;
   addTab(url: string, options: { triggeringPrincipal: unknown }): ZenTab;
