@@ -9,16 +9,18 @@ export type LabelStyle = (typeof LABEL_STYLES)[number];
 
 export interface Settings {
   apiKey: string;
+  /** "" for the default model. */
   model: string;
   labelStyle: LabelStyle;
   urlMode: UrlMode;
 }
 
-const read = (name: string, fallback = ""): string => {
+const read = (name: string): string => {
   try {
-    return Services.prefs.getStringPref(name, fallback);
+    return Services.prefs.getStringPref(name, "");
   } catch {
-    return fallback;
+    // The preference exists but isn't a string.
+    return "";
   }
 };
 
@@ -39,7 +41,10 @@ const oneOf = <T extends string>(
 /** The four `about:config` preferences (SPEC §6). */
 export const prefs = {
   apiKey: (): string => read(CONFIG.prefs.apiKey),
-  model: (): string => read(CONFIG.prefs.model, CONFIG.api.defaultModel),
+  /** The model to use (PREFS-2). */
+  model: (): string => prefs.customModel() || CONFIG.api.defaultModel,
+  /** The model the user chose; "" when they left it to the default. */
+  customModel: (): string => read(CONFIG.prefs.model).trim(),
   labelStyle: (): LabelStyle =>
     oneOf(LABEL_STYLES, read(CONFIG.prefs.labelStyle)),
   urlMode: (): UrlMode => oneOf(URL_MODES, read(CONFIG.prefs.urlMode)),

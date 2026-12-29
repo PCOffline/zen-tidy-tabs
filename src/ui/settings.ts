@@ -11,7 +11,8 @@ const KEYS_URL = "https://openrouter.ai/keys";
 
 /** What each mode sends, in the user's terms (SETTINGS-6). */
 const PRIVACY_NOTES: Record<UrlMode, string> = {
-  detailed: "The tab's title and full URL are sent to the AI.",
+  detailed:
+    "The tab's title and address (without the query string) are sent to the AI.",
   compact: "The tab's title and hostname are sent to the AI.",
   minimal: "Only the tab's title is sent to the AI.",
 };
@@ -53,7 +54,7 @@ export const openSettings = (): void => {
     type: "password",
     placeholder: "sk-or-v1-...",
   });
-  const model = make.input(prefs.model(), {
+  const model = make.input(prefs.customModel(), {
     placeholder: CONFIG.api.defaultModel,
   });
   const labelStyle = make.segmented(

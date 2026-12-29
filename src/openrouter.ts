@@ -39,11 +39,10 @@ const post = async (
 ): Promise<CompletionResponse> => {
   const { endpoint, timeoutMs, errorBodyMaxChars, referer, title } = CONFIG.api;
   const controller = new AbortController();
+  // Runs until the body has been read: headers can arrive long before it.
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  let response: Response;
   try {
-    response = await fetch(endpoint, {
+    const response = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -54,23 +53,21 @@ const post = async (
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, errorBodyMaxChars);
+      throw new HttpError(response.status, detail);
+    }
+    return (await response.json()) as CompletionResponse;
   } catch (e) {
     if (controller.signal.aborted) {
       throw new Error(
         `OpenRouter request timed out after ${timeoutMs / 1000}s`,
       );
     }
-    Log.ai.error(`Network error while contacting ${endpoint}.`, e);
     throw e;
   } finally {
     clearTimeout(timer);
   }
-
-  if (!response.ok) {
-    const detail = (await response.text()).slice(0, errorBodyMaxChars);
-    throw new HttpError(response.status, detail);
-  }
-  return (await response.json()) as CompletionResponse;
 };
 
 const rejectsFormat = (e: unknown): boolean =>

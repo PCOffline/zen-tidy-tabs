@@ -9,5 +9,8 @@ export const formatTabUrl = (spec: string, mode: UrlMode): string => {
   if (mode === "compact") {
     return URL.parse(spec)?.hostname ?? "";
   }
-  return spec.replace(/[?#].*$/s, "").slice(0, CONFIG.snapshot.urlMax);
+  return spec
+    .replace(/[?#].*$/s, "")
+    .replace(/^([\w+.-]+:\/\/)[^/]*@/, "$1")
+    .slice(0, CONFIG.snapshot.urlMax);
 };

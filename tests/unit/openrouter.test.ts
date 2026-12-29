@@ -47,7 +47,10 @@ const silence = () => {
 };
 
 describe("complete", () => {
-  afterEach(() => mock.restoreAll());
+  afterEach(() => {
+    mock.timers.reset();
+    mock.restoreAll();
+  });
 
   test("resolves to the assistant's text", async () => {
     serve(text("  hello  "));
@@ -111,5 +114,41 @@ describe("complete", () => {
     silence();
     serve(ok({ message: { content: "", reasoning: '{"groups":[]}' } }));
     await assert.rejects(request(), /empty content.*instruct model/s);
+  });
+
+  /** Fail as `fetch` and body reads do once their request is aborted. */
+  const untilAborted = (signal: AbortSignal | null | undefined) =>
+    new Promise<never>((_resolve, reject) => {
+      signal?.addEventListener("abort", () => reject(signal.reason));
+    });
+
+  const rejectsAfterDeadline = async (): Promise<void> => {
+    const outcome = assert.rejects(request(), /timed out after 90s/);
+    // Let the request reach the point where it waits.
+    await new Promise(setImmediate);
+    mock.timers.tick(90_000);
+    await outcome;
+  };
+
+  test("times out while waiting for the reply", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    mock.method(globalThis, "fetch", (_url: string, init: RequestInit) =>
+      untilAborted(init.signal),
+    );
+    await rejectsAfterDeadline();
+  });
+
+  test("times out when the reply stalls halfway", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    mock.method(globalThis, "fetch", (_url: string, init: RequestInit) => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"choices":'));
+          untilAborted(init.signal).catch((e) => controller.error(e));
+        },
+      });
+      return Promise.resolve(new Response(body));
+    });
+    await rejectsAfterDeadline();
   });
 });

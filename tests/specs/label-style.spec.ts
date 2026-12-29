@@ -26,4 +26,11 @@ test.describe("Group appearance", () => {
     }
     expect(await zen.styles()).not.toContain("--toolbox-textcolor");
   });
+
+  // PREFS-1
+  test("an unrecognised labelstyle keeps Zen's own style", async ({ zen }) => {
+    await zen.prefs.write("labelStyle", "not-a-style");
+    await zen.reapplyStyles();
+    expect(await zen.styles()).not.toContain("--toolbox-textcolor");
+  });
 });

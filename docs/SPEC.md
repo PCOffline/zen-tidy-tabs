@@ -94,9 +94,9 @@ in-place HTML input the script swaps in for the badge.
   `{ i, title, url?, group? }`.
   - `title` is always sent (truncated to a max length).
   - `url` is included per the privacy preference (§6 `urlmode`): `detailed` = the URL minus
-    query string and fragment (**scheme + host + path**, e.g. `https://example.com/path`),
-    `compact` = hostname only, `minimal` = omitted. **Query strings and hashes are never
-    sent.**
+    query string, fragment and any embedded user name and password (**scheme + host + path**,
+    e.g. `https://example.com/path`), `compact` = hostname only, `minimal` = omitted.
+    **Query strings, hashes and credentials are never sent.**
   - `group` is included **only** for tabs that are already in a group, and carries that
     group's current name as a *hint* for keeping existing groupings stable (§2 TIDY-7).
   _Verified by: `snapshot.spec.ts › describes each eligible tab, with its group when it has one`,
@@ -258,6 +258,12 @@ in-place HTML input the script swaps in for the badge.
   _Verified by: `plan.test.ts › throws when the reply assigns no tab to any group` and
   `tidy-run.spec.ts › a reply without usable groups fails and changes nothing`._
 
+- **TIDY-23** — **A run always ends.** The whole exchange with the model, from sending the
+  request to receiving the last byte of the reply, has one deadline of 90 seconds. A run that
+  passes it fails with a message that says so.
+  _Verified by: `openrouter.test.ts › times out while waiting for the reply` and
+  `› times out when the reply stalls halfway`._
+
 ---
 
 ## 3. Group badge — inline rename (left-click)
@@ -390,7 +396,7 @@ in-place HTML input the script swaps in for the badge.
 - **SETTINGS-6** — **The privacy note follows the selection.** Directly below the
   **Tab info sent to AI** control, a single, easy-to-read note states what the *currently
   selected* mode sends to the AI, and updates immediately when the selection changes:
-  `Detailed` → the tab's title and full URL; `Compact` → the tab's title and hostname;
+  `Detailed` → the tab's title and its address without the query string; `Compact` → the tab's title and hostname;
   `Minimal` → only the tab's title. Only the active mode's note is shown.
   _Verified by: `settings.spec.ts › the privacy note reflects the selected url mode`._
 
@@ -403,12 +409,19 @@ All settings live under `about:config` and are editable both there and via the m
 | Pref | Values | Default | Clause |
 |---|---|---|---|
 | `zen-tidy-tabs.apikey` | OpenRouter key string | empty | TIDY-1, SETTINGS-2 |
-| `zen-tidy-tabs.model` | model slug | `openai/gpt-4o-mini` | TIDY-15, SETTINGS-2 |
+| `zen-tidy-tabs.model` | model slug | empty (= `openai/gpt-4o-mini`) | PREFS-2, SETTINGS-2 |
 | `zen-tidy-tabs.labelstyle` | `filled` \| `text` | `filled` | LABEL-1 |
 | `zen-tidy-tabs.urlmode` | `detailed` \| `compact` \| `minimal` | `detailed` | TIDY-5 |
 
-- **PREFS-1** — An unrecognised `urlmode` value falls back to `detailed`.
-  _Verified by: `snapshot.spec.ts › the urlmode preference decides what is sent of a tab's address`._
+- **PREFS-1** — An unrecognised `urlmode` or `labelstyle` falls back to its default.
+  _Verified by: `snapshot.spec.ts › the urlmode preference decides what is sent of a tab's address`
+  and `label-style.spec.ts › an unrecognised labelstyle keeps Zen's own style`._
+
+- **PREFS-2** — A blank `model` means the default model. The modal then shows an empty field
+  with the default as its placeholder, and saving it leaves the preference blank.
+  _Verified by: `settings.spec.ts › a blank model means the default model`._
+
+All four preferences round-trip through the modal (SETTINGS-3, SETTINGS-4).
 
 ---
 

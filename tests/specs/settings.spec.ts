@@ -38,6 +38,18 @@ test.describe("Settings", () => {
     expect(await zen.settings.choices()).toEqual(["Text only", "Minimal"]);
   });
 
+  // PREFS-2
+  test("a blank model means the default model", async ({ zen }) => {
+    await zen.settings.open();
+    expect((await zen.settings.values()).model).toBe("");
+    await zen.settings.save();
+    expect(await zen.prefs.read("model")).toBe("");
+
+    await zen.tabs.open(3);
+    await zen.tidy({ groups: [{ name: "Anything", tabs: [0, 1, 2] }] });
+    expect((await zen.model.lastRequest()).model).toBe("openai/gpt-4o-mini");
+  });
+
   // SETTINGS-3
   test("closing the settings modal without saving discards changes", async ({
     zen,
@@ -87,7 +99,10 @@ test.describe("Settings", () => {
     const notes: [string, string][] = [
       ["Compact", "The tab's title and hostname are sent to the AI."],
       ["Minimal", "Only the tab's title is sent to the AI."],
-      ["Detailed", "The tab's title and full URL are sent to the AI."],
+      [
+        "Detailed",
+        "The tab's title and address (without the query string) are sent to the AI.",
+      ],
     ];
     for (const [option, note] of notes) {
       await zen.settings.choose(option);

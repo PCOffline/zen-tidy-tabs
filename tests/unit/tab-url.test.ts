@@ -16,6 +16,15 @@ describe("formatTabUrl", () => {
     );
   });
 
+  test("never sends a user name or password", () => {
+    const address = "https://user:p%40ss@example.com:8080/a@b";
+    assert.equal(
+      formatTabUrl(address, "detailed"),
+      "https://example.com:8080/a@b",
+    );
+    assert.equal(formatTabUrl(address, "compact"), "example.com");
+  });
+
   test("compact sends the hostname only", () => {
     assert.equal(formatTabUrl(URL, "compact"), "sub.example.com");
   });
