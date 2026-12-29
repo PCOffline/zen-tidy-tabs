@@ -8,7 +8,7 @@ tests under `tests/specs/` exist to verify these clauses and nothing else.
 > **Change protocol.** A behaviour does not exist until it is written here, and a
 > test must not assert anything that is not written here. Any change to behaviour
 > flows **SPEC → tests → code**, in that order, in the same change. See
-> [`.agents/skills/spec-sync/SKILL.md`](./.agents/skills/spec-sync/SKILL.md).
+> [`.agents/skills/spec-sync/SKILL.md`](../.agents/skills/spec-sync/SKILL.md).
 
 Each clause carries:
 
@@ -83,19 +83,23 @@ in-place HTML input the script swaps in for the badge.
 
 - **TIDY-4** — **Minimum of 3 eligible tabs.** With fewer than 3, the run aborts *before*
   contacting the model (no network call, no group creation) and notifies the user.
-  _Verified by: `min-tabs.spec.ts › refuses to tidy below the minimum and never calls the model`._
+  _Verified by: `min-tabs.spec.ts › refuses to tidy below the minimum and never calls the
+  model`, `› refuses at one tab below the minimum`, and `› proceeds at exactly the minimum
+  and reaches the model`._
 
 - **TIDY-5** — The model receives a compact snapshot, one entry per eligible tab:
   `{ i, title, url?, group? }`.
   - `title` is always sent (truncated to a max length).
-  - `url` is included per the privacy preference (§6 `urlmode`): `detailed` = host + path,
+  - `url` is included per the privacy preference (§6 `urlmode`): `detailed` = the URL minus
+    query string and fragment (**scheme + host + path**, e.g. `https://example.com/path`),
     `compact` = hostname only, `minimal` = omitted. **Query strings and hashes are never
     sent.**
   - `group` is included **only** for tabs that are already in a group, and carries that
     group's current name as a *hint* for keeping existing groupings stable (§2 TIDY-7).
   _Verified by: `snapshot.spec.ts › the snapshot has the documented shape and strips query
-  strings`, `› already-grouped tabs carry their group name and ungrouped tabs do not`, and
-  `› the urlmode preference controls whether a url is sent`._
+  strings`, `› already-grouped tabs carry their group name and ungrouped tabs do not`,
+  `› the urlmode preference controls whether a url is sent`, and
+  `› compact urlmode sends the hostname only`._
 
 - **TIDY-6** — The prompt caps the number of groups at `clamp(ceil(tabCount / 3), 2, 8)`
   and instructs the model to group by what the user is *doing*, name groups in 1–3 words
@@ -107,8 +111,8 @@ in-place HTML input the script swaps in for the badge.
   When a tab fits no reasonable category, or many tabs are mutually unrelated, they go into
   an **`Other`** group, which is a genuine last resort.
   _Verified by: `prompt.spec.ts › caps the group count (floor) at clamp(ceil(tabCount/3), 2, 8)`,
-  `› scales the group count cap with the tab count`, and `› carries the grouping and naming
-  rubric`._
+  `› scales the group count cap with the tab count`, `› caps the group count (ceiling) at
+  maxGroups (8)`, and `› carries the grouping and naming rubric`._
 
 - **TIDY-7** — **Stability of existing groups.** When existing groups are present, the
   prompt instructs the model to keep a sensible existing group, reuse its *exact* name,
@@ -117,30 +121,39 @@ in-place HTML input the script swaps in for the badge.
   group is **kept in place** — its position and colour are preserved and only the tabs
   that actually changed are moved in. Genuinely new groups are created; existing groups
   the plan abandons are dissolved.
-  _Verified by: `tidying.spec.ts › re-tidying never paints the old groups beneath the new ones`._
+  _Verified by: `tidying.spec.ts › a re-tidy keeps a name-matched group in place (position +
+  colour)` (a name-matched group keeps its colour and position while only the changed tab
+  moves in) and `› re-tidying never paints the old groups beneath the new ones` (the
+  reconcile/dissolve path for the groups the plan abandons)._
 
   > Note: position/colour are preserved only when the planned name matches an existing
   > group's name (case/space-insensitive). If the model renames a group, that group is
-  > treated as new and may be repositioned. See Open Question OQ-4.
+  > treated as new and may be repositioned. See Open Question OQ-1.
 
 - **TIDY-8** — Plan parsing maps `{ groups: [{ name, tabs: [<index>] }] }` back to real
   tabs. Each tab index is used at most once. Any eligible tab the model omits is collected
   into the trailing **`Other`** group (see TIDY-13) so no tab is lost.
-  _Verified by: `tidying.spec.ts › tidying the tabs actually works`._
+  _Verified by: `tidying.spec.ts › tidying the tabs actually works` and
+  `› an omitted tab is folded into Other`._
 
 - **TIDY-9** — Applying a plan **never nests** one group inside another, and **never shows
   the old groups stacked beneath the new ones** during a re-tidy (no husk flicker):
   emptied pre-existing groups are removed synchronously as the new layout is built.
   _Verified by: `tidying.spec.ts › re-tidying never paints the old groups beneath the new ones`._
 
-- **TIDY-10** — On success the run notifies how many tabs were sorted into how many
-  groups; on failure it notifies the failure.
-  _Verified by: `tidy-run.spec.ts › notifies success with the tab and group counts` and
-  `› notifies failure when the model call fails`._
+- **TIDY-10** — On full success the run notifies how many tabs were sorted into how many
+  groups (the group count is the number actually created, not the number requested). When
+  some groups are created but others fail, the run notifies the partial outcome — how many
+  groups were created and how many failed — as an error. When no group is created at all,
+  the run notifies failure. A `gBrowser.addTabGroup` call that returns a falsy value counts
+  as a failed creation, exactly like one that throws.
+  _Verified by: `tidy-run.spec.ts › notifies success with the tab and group counts`,
+  `› notifies failure when the model call fails`, and
+  `› notifies failure when group creation silently fails`._
 
 - **TIDY-11** — Eligible tabs are collected from the **active workspace only**: a tab that
   belongs to another workspace is never collected, even if it is otherwise eligible.
-  _Unverified._
+  _Verified by: `workspace-collect.spec.ts › collects only the active workspace's tabs`._
 
 - **TIDY-12** — A re-tidy reconsiders the *whole* active workspace, **including
   already-grouped tabs** (`collect(includeGrouped)`), so existing groups can be reorganised
@@ -182,16 +195,39 @@ in-place HTML input the script swaps in for the badge.
   _Verified by: `request.spec.ts › requests schema-enforced structured output` and
   `› degrades to a looser output contract when the model rejects json_schema`._
 
-- **TIDY-17** — **Truncated-response handling.** If the reply is cut off by the output
-  token limit (`finish_reason: "length"`), the run fails with a message that names the
+- **TIDY-17** — **Truncated- and empty-response handling.** If the reply is cut off by the
+  output token limit (`finish_reason: "length"`), the run fails with a message that names the
   truncation and the token budget, instead of surfacing a generic "could not parse model
-  output" error.
-  _Verified by: `request.spec.ts › fails clearly when the model response is truncated`._
+  output" error. Likewise, a reply with **no assistant content** — including a reasoning-only
+  reply where the model puts prose under `message.reasoning` but leaves `content` empty —
+  fails with the empty-completion error (which points at a concrete instruct model). The
+  reasoning text is **never** fed to the JSON parser, even when it happens to contain a
+  `{…}` block.
+  _Verified by: `request.spec.ts › fails clearly when the model response is truncated` and
+  `› rejects a reasoning-only reply instead of parsing the reasoning prose`._
 
 - **TIDY-18** — **Prompt placement.** The role, grouping rubric, hard constraints, output
   schema, and worked examples are sent as the **system** message; the per-run tab snapshot
   (TIDY-5) is the **user** message, wrapped in `<tabs>` tags as the only variable input.
   _Verified by: `request.spec.ts › puts the rubric in the system message and the snapshot in the user message`._
+
+- **TIDY-19** — **Distinct group colours.** When a plan is applied, every **new** group is
+  given a colour that differs from every kept group's colour and from every other new
+  group's colour, as long as the palette (`CONFIG.grouping.colors`) still has an unused
+  colour. Kept groups retain their own colour (TIDY-7); new groups draw from the palette,
+  skipping colours already in use — regardless of the order new and kept groups appear in
+  the plan. Once the plan needs more distinct groups than the palette holds, colours repeat
+  predictably (the palette is reused in order) rather than failing.
+  _Verified by: `tidying.spec.ts › a re-tidy never gives a new group a kept group's colour`._
+
+- **TIDY-20** — **Robust to malformed model output.** Plan parsing treats the model reply as
+  untrusted: a single malformed group entry degrades gracefully (at worst that group is
+  dropped) and never aborts the run. A group `name` that is not a string is coerced to one,
+  defaulting to `"Group"` when empty. A tab index is accepted only when it normalises to an
+  integer within range (`0 ≤ index < tab count`); a string index (`"2"`) and the same
+  numeric index (`2`) collapse to one, so each tab is still used at most once (TIDY-8), and
+  non-integer, negative, or out-of-range indices are dropped.
+  _Verified by: `tidying.spec.ts › tidies despite a non-string group name and duplicate string/number indices`._
 
 ---
 
@@ -214,7 +250,8 @@ in-place HTML input the script swaps in for the badge.
 
 - **BADGE-3** — **Enter saves.** Pressing Enter commits the rename. The new name is
   trimmed; the rename is applied only when it is non-empty and differs from the original.
-  _Verified by: `group-badge.spec.ts › left-clicking the group badge renames it inline`._
+  _Verified by: `group-badge.spec.ts › left-clicking the group badge renames it inline` and
+  `› Enter trims the name and rejects an empty or unchanged rename`._
 
 - **BADGE-4** — **Escape cancels.** Pressing Escape abandons the edit and restores the
   original name; nothing typed is saved.
@@ -291,7 +328,8 @@ in-place HTML input the script swaps in for the badge.
   - **Model** — text input; placeholder is the default model (`openai/gpt-4o-mini`).
   - **Group labels** — segmented control: `Colored` (= `filled`) / `Text only` (= `text`).
   - **Tab info sent to AI** — segmented control: `Detailed` / `Compact` / `Minimal`.
-  - Hint text explaining the privacy modes, and a link to `openrouter.ai/keys`.
+  - A privacy note that describes what the selected `urlmode` sends (SETTINGS-6), and a
+    link to `openrouter.ai/keys`.
   _Verified by: `settings.spec.ts › right-clicking the button opens the Zen Tidy Tabs configuration`
   (API key field) and `› saved settings persist…` (model + both segmented controls)._
 
@@ -306,6 +344,21 @@ in-place HTML input the script swaps in for the badge.
 - **SETTINGS-4** — Reopening the modal reflects the currently-saved values.
   _Verified by: `settings.spec.ts › saved settings persist and are reflected when reopened`._
 
+- **SETTINGS-5** — **The key-help link is a real, keyboard-operable control.** The
+  `openrouter.ai/keys` link has an `href`, so it is focusable and reachable by Tab through
+  the modal's focus trap. Activating it (mouse, Enter, or Space) opens OpenRouter's keys
+  page in a new tab — via `openTrustedLinkIn`, falling back to a trusted tab — and **closes
+  the settings modal**. It never navigates the chrome document itself and never silently
+  no-ops when a navigation API is missing.
+  _Verified by: `settings.spec.ts › the key-help link is keyboard-reachable and opens the keys page`._
+
+- **SETTINGS-6** — **The privacy note follows the selection.** Directly below the
+  **Tab info sent to AI** control, a single, easy-to-read note states what the *currently
+  selected* mode sends to the AI, and updates immediately when the selection changes:
+  `Detailed` → the tab's title and full URL; `Compact` → the tab's title and hostname;
+  `Minimal` → only the tab's title. Only the active mode's note is shown.
+  _Verified by: `settings.spec.ts › the privacy note reflects the selected url mode`._
+
 ---
 
 ## 6. Preferences (about:config)
@@ -315,7 +368,7 @@ All settings live under `about:config` and are editable both there and via the m
 | Pref | Values | Default | Clause |
 |---|---|---|---|
 | `zen-tidy-tabs.apikey` | OpenRouter key string | empty | TIDY-1, SETTINGS-2 |
-| `zen-tidy-tabs.model` | model slug | `openai/gpt-4o-mini` | TIDY-5, SETTINGS-2 |
+| `zen-tidy-tabs.model` | model slug | `openai/gpt-4o-mini` | TIDY-15, SETTINGS-2 |
 | `zen-tidy-tabs.labelstyle` | `filled` \| `text` | `filled` | LABEL-1 |
 | `zen-tidy-tabs.urlmode` | `detailed` \| `compact` \| `minimal` | `detailed` | TIDY-5 |
 
@@ -348,13 +401,27 @@ _Verified by: `settings.spec.ts › saved settings persist and are reflected whe
 
 ---
 
+## 9. Script lifecycle
+
+- **RELOAD-1** — **Re-evaluation replaces the previous load cleanly.** The script is designed
+  to be re-evaluated in the same window. On re-eval it tears down the previous load before
+  binding the new one: the group-label editor re-binds its listeners and clears any stray
+  inline rename left open by the prior load (the `<input>`, the hidden native label, and the
+  `:root.zen-tidy-tabs-editing` window-drag override from BADGE-7), and the long-lived window
+  watchers (the Clear-twin hover watcher, the workspace-change watcher, and the empty-group
+  mutation observer) are removed and re-installed rather than duplicated, so exactly one of
+  each runs against the current load.
+  _Verified by: `reeval.spec.ts › re-evaluating the script clears a stray inline rename`._
+
+---
+
 ## Open questions / known divergences
 
 These are unresolved contradictions between this SPEC, the shipped code, and other docs.
 Each must be closed by editing the SPEC (and then tests + code) or by fixing the code —
 never left silently divergent.
 
-- **OQ-4 — Rename breaks position stability.** Per TIDY-7, an existing group keeps its
+- **OQ-1 — Rename breaks position stability.** Per TIDY-7, an existing group keeps its
   position/colour only when the planned name matches its current name. If the model renames
   an otherwise-stable group, it is rebuilt and may move. Decide whether this is acceptable
   or whether reconciliation should match groups by membership as well as name.

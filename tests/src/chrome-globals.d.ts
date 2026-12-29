@@ -11,6 +11,8 @@ declare global {
   interface MozTab extends Element {
     pinned: boolean;
     group: MozTabGroup | null;
+    /** The tab's browser; `currentURI.spec` is the URL it currently shows. */
+    linkedBrowser?: { currentURI?: { spec?: string } | null } | null;
   }
 
   /** A Firefox/Zen `<tab-group>` custom element. */
@@ -109,7 +111,7 @@ declare global {
     mount(): boolean;
     diagnose(): void;
     injectStyles(): void;
-    collect(includeGrouped?: boolean): unknown[];
+    collect(includeGrouped?: boolean): MozTab[];
   }
 
   /** State the re-tidy flicker watcher stashes on `window` (see ZenDriver). */
@@ -131,5 +133,13 @@ declare global {
     /** Resolves a deferred fetch stub so the in-flight run can complete. */
     __zenTidyTabsRelease?: () => void;
     __zenTidyReTidyWatch?: ReTidyWatchState;
+    /** Original `gBrowser.addTabGroup`, stashed by a spec that stubs creation. */
+    __zenTidyTabsOrigAddTabGroup?: GBrowser["addTabGroup"];
+    /** Opens a trusted link; stubbed by the settings key-link spec. */
+    openTrustedLinkIn?: (url: string, where: string) => void;
+    /** Original `openTrustedLinkIn`, stashed by the settings key-link spec. */
+    __zenTidyTabsOrigOpenLink?: Window["openTrustedLinkIn"];
+    /** URL recorded by the stubbed `openTrustedLinkIn` in the key-link spec. */
+    __zenTidyTabsOpenedLink?: string | null;
   }
 }

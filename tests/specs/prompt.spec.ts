@@ -28,10 +28,6 @@ async function capturePrompt(
 }
 
 test.describe("Tidy prompt", () => {
-  test.beforeEach(async ({ zen }) => {
-    await zen.reset();
-  });
-
   // Floor branch: with few tabs the cap clamps up to the minimum of 2.
   test("caps the group count (floor) at clamp(ceil(tabCount/3), 2, 8)", async ({
     zen,
@@ -54,6 +50,19 @@ test.describe("Tidy prompt", () => {
       const { prompt, tabCount } = await capturePrompt(zen);
       const cap = expectedMaxGroups(tabCount);
       expect(cap, "the cap scales above the floor").toBeGreaterThan(2);
+      expect(prompt).toContain(`between 1 and ${cap} groups`);
+    } finally {
+      await zen.restoreFetch();
+    }
+  });
+
+  // Ceiling branch: with many tabs the cap saturates at maxGroups (8).
+  test("caps the group count (ceiling) at maxGroups (8)", async ({ zen }) => {
+    await zen.openTabs(27, "Lots ");
+    try {
+      const { prompt, tabCount } = await capturePrompt(zen);
+      const cap = expectedMaxGroups(tabCount);
+      expect(cap, "plenty of tabs clamp down to the ceiling of 8").toBe(8);
       expect(prompt).toContain(`between 1 and ${cap} groups`);
     } finally {
       await zen.restoreFetch();

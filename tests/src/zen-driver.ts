@@ -288,21 +288,39 @@ export class ZenDriver {
         return { exists: false };
       }
 
-      // Mirror dom.clearControl() loosely: an element whose label/text is "clear".
+      // Mirror dom.clearControl()/matchesClear() exactly: an element whose
+      // label or textContent is exactly "clear", or — for a childless element —
+      // whose ::before/::after content says "clear". The pseudo-element check is
+      // the part the old helper omitted, which could disagree with the script on
+      // builds that render Clear's text via CSS and route this test down the
+      // wrong branch.
       const findClear = (): Element | null => {
         const sel =
-          "toolbarbutton, button, label, span, hbox, vbox, toolbaritem, [label], [tooltiptext]";
+          "toolbarbutton, button, label, span, hbox, vbox, toolbaritem, div, image, [label], [tooltiptext]";
         for (const el of document.querySelectorAll(sel)) {
           if (el === btn) {
             continue;
           }
-          const label = (el.getAttribute("label") || "").trim().toLowerCase();
-          if (label === "clear") {
+          if (
+            (el.getAttribute("label") || "").trim().toLowerCase() === "clear"
+          ) {
             return el;
           }
-          const text = (el.textContent || "").trim().toLowerCase();
-          if (text === "clear") {
+          if ((el.textContent || "").trim().toLowerCase() === "clear") {
             return el;
+          }
+          if (el.children.length === 0) {
+            for (const pseudo of ["::before", "::after"]) {
+              try {
+                const content =
+                  window.getComputedStyle(el, pseudo).content || "";
+                if (/clear/i.test(content)) {
+                  return el;
+                }
+              } catch {
+                // detached node
+              }
+            }
           }
         }
         return null;
@@ -368,54 +386,108 @@ export class ZenDriver {
   // ---- tabs & groups -----------------------------------------------------
 
   /**
-   * Reset to a clean single-tab, no-group state and dismiss any open modal.
-   * Safe to call before every test.
+   * Reset to a clean single-tab, no-group state, dismiss any open modal, restore
+   * the script's four prefs to their suite baseline, and clear notifications.
+   * Hermetic setup lives here so a test that changes a pref or leaves a
+   * notification up can't leak into the next test if it throws before its
+   * `finally`. Safe to call before every test.
    */
   async reset(): Promise<void> {
     await this.restoreFetch();
-    await this.exec((overlayId: string) => {
-      const overlay = document.getElementById(overlayId);
-      if (overlay) {
-        overlay.remove();
-      }
-
-      // Keep Zen's original startup tab as the blank keeper instead of opening
-      // a fresh tab and closing the original. Closing the startup tab leaves a
-      // dangling shutdown blocker that makes a later driver.quit() hang ~60s on
-      // Firefox's async-shutdown watchdog; reusing it avoids that entirely.
-      const keep = gBrowser.tabs[0];
-      if (!keep) {
-        return true;
-      }
-      gBrowser.selectedTab = keep;
-
-      for (const t of [...gBrowser.tabs]) {
-        if (t === keep || t.pinned) {
-          continue;
+    await this.exec(
+      (cfg: {
+        overlayId: string;
+        msgValue: string;
+        prefs: {
+          apiKey: string;
+          model: string;
+          labelStyle: string;
+          urlMode: string;
+        };
+        defaults: {
+          apiKey: string;
+          model: string;
+          labelStyle: string;
+          urlMode: string;
+        };
+      }) => {
+        const overlay = document.getElementById(cfg.overlayId);
+        if (overlay) {
+          overlay.remove();
         }
-        try {
-          gBrowser.removeTab(t, { animate: false });
-        } catch {
-          // ignore tabs that refuse to close; reset is best effort
+
+        // The keeper must be the original startup tab: closing it leaves a
+        // dangling shutdown blocker that hangs driver.quit() ~60s on Firefox's
+        // async-shutdown watchdog. Skip pinned tabs -- pinning reorders a tab to
+        // index 0, so tabs[0] may be a test's pinned tab, not the startup tab.
+        const keep = gBrowser.tabs.find((t) => !t.pinned) ?? gBrowser.tabs[0];
+        if (!keep) {
+          return true;
         }
-      }
-      for (const g of document.querySelectorAll<MozTabGroup>("tab-group")) {
-        try {
-          if (typeof gBrowser.removeTabGroup === "function") {
-            gBrowser.removeTabGroup(g);
-          } else {
-            g.remove();
+        gBrowser.selectedTab = keep;
+
+        for (const t of [...gBrowser.tabs]) {
+          if (t === keep || t.pinned) {
+            continue;
           }
-        } catch {
           try {
-            g.remove();
+            gBrowser.removeTab(t, { animate: false });
           } catch {
-            // group already detached; nothing left to do
+            // ignore tabs that refuse to close; reset is best effort
           }
         }
-      }
-      return true;
-    }, S.overlayId);
+        for (const g of document.querySelectorAll<MozTabGroup>("tab-group")) {
+          try {
+            if (typeof gBrowser.removeTabGroup === "function") {
+              gBrowser.removeTabGroup(g);
+            } else {
+              g.remove();
+            }
+          } catch {
+            try {
+              g.remove();
+            } catch {
+              // group already detached; nothing left to do
+            }
+          }
+        }
+
+        // Restore the four prefs to the suite baseline (a usable stub key, no
+        // model override, filled labels, detailed urls).
+        Services.prefs.setStringPref(cfg.prefs.apiKey, cfg.defaults.apiKey);
+        Services.prefs.setStringPref(cfg.prefs.model, cfg.defaults.model);
+        Services.prefs.setStringPref(
+          cfg.prefs.labelStyle,
+          cfg.defaults.labelStyle,
+        );
+        Services.prefs.setStringPref(cfg.prefs.urlMode, cfg.defaults.urlMode);
+
+        // Drain any pending notification so the box starts empty.
+        try {
+          const box = gBrowser.getNotificationBox();
+          let note = box.getNotificationWithValue?.(cfg.msgValue);
+          let guard = 0;
+          while (note && guard++ < 20) {
+            box.removeNotification?.(note);
+            note = box.getNotificationWithValue?.(cfg.msgValue);
+          }
+        } catch {
+          // notification box unavailable; nothing to clear
+        }
+        return true;
+      },
+      {
+        overlayId: S.overlayId,
+        msgValue: "zen-tidy-tabs-msg",
+        prefs: S.prefs,
+        defaults: {
+          apiKey: STUB_API_KEY,
+          model: "",
+          labelStyle: "filled",
+          urlMode: "detailed",
+        },
+      },
+    );
   }
 
   /** Open `n` ungrouped data: tabs with distinct titles; wait until eligible. */
@@ -582,6 +654,19 @@ export class ZenDriver {
     }, label);
   }
 
+  /** The `color` of the group whose label === `label`, or "" if none matches. */
+  groupColor(label: string): Promise<string> {
+    return this.exec((want: string) => {
+      for (const g of document.querySelectorAll<MozTabGroup>("tab-group")) {
+        const l = (g.label || g.getAttribute("label") || "").trim();
+        if (l === want) {
+          return (g.color || g.getAttribute("color") || "").trim();
+        }
+      }
+      return "";
+    }, label);
+  }
+
   /** Close every tab inside the group whose label === `label`. */
   async closeGroupTabs(label: string): Promise<void> {
     await this.exec((want: string) => {
@@ -601,6 +686,13 @@ export class ZenDriver {
       }
       return true;
     }, label);
+  }
+
+  /** currentURI.spec of every open tab (for asserting navigation completed). */
+  tabUrlSpecs(): Promise<string[]> {
+    return this.exec(() =>
+      [...gBrowser.tabs].map((t) => t.linkedBrowser?.currentURI?.spec || ""),
+    );
   }
 
   // ---- re-tidy flicker watcher -------------------------------------------
@@ -1500,6 +1592,23 @@ export class ZenDriver {
     );
   }
 
+  /** Visible text of the url-mode privacy note (SETTINGS-6). */
+  privacyNoteText(): Promise<string> {
+    return this.exec(
+      (sel: string) =>
+        (document.querySelector<HTMLElement>(sel)?.textContent || "").trim(),
+      S.privacyNote,
+    );
+  }
+
+  /** How many url-mode privacy notes are rendered (SETTINGS-6: exactly one). */
+  privacyNoteCount(): Promise<number> {
+    return this.exec(
+      (sel: string) => document.querySelectorAll(sel).length,
+      S.privacyNote,
+    );
+  }
+
   /** Click the modal's "Cancel" (ghost) button. */
   async clickCancel(): Promise<void> {
     await this.exec(() => {
@@ -1606,14 +1715,6 @@ export class ZenDriver {
   }
 
   // ---- tidy run / snapshot / appearance ----------------------------------
-
-  /** Trigger a tidy run programmatically (window.zenTidyTabs.run()). */
-  async runTidy(): Promise<void> {
-    await this.exec(() => {
-      window.zenTidyTabs.run();
-      return true;
-    });
-  }
 
   /** The Tidy control's current label text and inline pointer-events value. */
   buttonBusyState(): Promise<{ label: string; pointerEvents: string }> {
@@ -1735,7 +1836,18 @@ export class ZenDriver {
     grouping: GroupingPlan,
     opts: { defer?: boolean } = {},
   ): Promise<void> {
-    const content = JSON.stringify(grouping);
+    await this.installFetchRawStub(JSON.stringify(grouping), opts);
+  }
+
+  /**
+   * Like {@link installFetchStub} but the assistant message content is the exact
+   * string given, so a test can feed deliberately malformed (but HTTP-200)
+   * model output — e.g. a non-string group name or string/number indices.
+   */
+  async installFetchRawStub(
+    content: string,
+    opts: { defer?: boolean } = {},
+  ): Promise<void> {
     const payload = JSON.stringify({
       id: "zen-tidy-tabs-stub",
       model: "zen-tidy-tabs-stub",
@@ -1828,6 +1940,52 @@ export class ZenDriver {
             content: '{"groups":[{"name":"Partial","tabs":[0,1',
           },
           finish_reason: "length",
+        },
+      ],
+      usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    });
+    await this.exec((body: string) => {
+      if (!window.__zenTidyTabsOrigFetch) {
+        window.__zenTidyTabsOrigFetch = window.fetch;
+      }
+      window.__zenTidyTabsFetchCalls = 0;
+      window.__zenTidyTabsLastBody = null;
+      window.fetch = (_url: unknown, init?: { body?: unknown }) => {
+        window.__zenTidyTabsFetchCalls =
+          (window.__zenTidyTabsFetchCalls ?? 0) + 1;
+        window.__zenTidyTabsLastBody =
+          init?.body == null ? null : String(init.body);
+        return Promise.resolve(
+          new Response(body, {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      };
+      return true;
+    }, payload);
+  }
+
+  /**
+   * Replace fetch with one that returns a reasoning-only reply: empty
+   * `content` but non-empty `message.reasoning` (as some router models do).
+   * The run must reject it as an empty completion (TIDY-17), never parse the
+   * reasoning prose as JSON — even though that prose contains a `{...}` block.
+   */
+  async installFetchReasoningStub(): Promise<void> {
+    const payload = JSON.stringify({
+      id: "zen-tidy-tabs-stub",
+      model: "zen-tidy-tabs-stub",
+      choices: [
+        {
+          index: 0,
+          message: {
+            role: "assistant",
+            content: "",
+            reasoning:
+              'Let me think. I could group these as {"groups":[{"name":"Draft","tabs":[0,1]}]} but I am not sure yet.',
+          },
+          finish_reason: "stop",
         },
       ],
       usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
