@@ -5,45 +5,62 @@ import { expect, test } from "../src/fixtures";
 const HEADLESS = process.env.ZEN_HEADLESS === "1";
 
 test.describe("Group badge editing", () => {
-  test.beforeEach(async ({ zen }) => {
-    await zen.reset();
-  });
-
-  test.afterEach(async ({ zen }) => {
-    // Right-click tests leave Zen's native panel open; dismiss it so it can't
-    // bleed into the next test.
-    await zen.closeEditPanel().catch(() => undefined);
-  });
-
   // ---- left click: inline rename ------------------------------------------
 
   test("left-clicking the group badge renames it inline", async ({ zen }) => {
     const original = "Rename Me";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
-    const how = await zen.clickLabelOnce(original);
-    test.info().annotations.push({ type: "interaction", description: how });
-
-    await zen.driver.wait(
-      async () => await zen.labelIsEditing(original),
-      5_000,
-      "badge did not enter inline-edit mode after a left click",
-      150,
-    );
+    await zen.badge.startRename(original);
     // A left click stays inline; it must never open the native panel.
-    expect(await zen.editPanelOpen()).toBe(false);
+    expect(await zen.panel.isOpen()).toBe(false);
 
     const renamed = "Renamed Inline";
-    await zen.commitInlineRename(original, renamed);
+    await zen.badge.commit(original, renamed);
 
-    await zen.driver.wait(
-      async () => await zen.groupLabelExists(renamed),
-      5_000,
+    await zen.chrome.waitUntil(
+      async () => await zen.groups.exists(renamed),
       `group was not renamed to "${renamed}"`,
-      150,
     );
-    expect(await zen.groupLabelExists(renamed)).toBe(true);
-    expect(await zen.groupLabelExists(original)).toBe(false);
+    expect(await zen.groups.exists(renamed)).toBe(true);
+    expect(await zen.groups.exists(original)).toBe(false);
+  });
+
+  // BADGE-3: Enter commits a trimmed name, and rejects an empty/whitespace or
+  // unchanged value (the group keeps its name).
+  test("Enter trims the name and rejects an empty or unchanged rename", async ({
+    zen,
+  }) => {
+    // Trimmed: surrounding whitespace is stripped on commit.
+    await zen.groups.create("Trim Me", "blue", 2);
+    await zen.badge.startRename("Trim Me");
+    await zen.badge.commit("Trim Me", "  Trimmed  ");
+    await zen.chrome.waitUntil(
+      async () => await zen.groups.exists("Trimmed"),
+      "Enter did not commit the trimmed name",
+    );
+    expect(await zen.groups.exists("Trimmed")).toBe(true);
+    expect(await zen.groups.exists("Trim Me")).toBe(false);
+
+    // Empty/whitespace: rejected; the group keeps its name and leaves edit mode.
+    await zen.groups.create("Keep Empty", "red", 2);
+    await zen.badge.startRename("Keep Empty");
+    await zen.badge.commit("Keep Empty", "   ");
+    await zen.badge.waitForNotEditing("Keep Empty");
+    expect(
+      await zen.groups.exists("Keep Empty"),
+      "an empty rename is rejected",
+    ).toBe(true);
+
+    // Unchanged: committing the identical name is a no-op.
+    await zen.groups.create("No Change", "green", 2);
+    await zen.badge.startRename("No Change");
+    await zen.badge.commit("No Change", "No Change");
+    await zen.badge.waitForNotEditing("No Change");
+    expect(
+      await zen.groups.exists("No Change"),
+      "an unchanged rename is a no-op",
+    ).toBe(true);
   });
 
   // ---- right click: native edit panel -------------------------------------
@@ -52,14 +69,14 @@ test.describe("Group badge editing", () => {
     zen,
   }) => {
     const original = "Right Me";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
     // A right click must never start an inline edit, not even transiently. This
     // is checked synchronously with the gesture (in one chrome call), because
     // the script opens the native panel on a deferred tick and opening it tears
     // a stray inline edit back down -- a later check would miss it and pass
     // while the badge was visibly broken by hand.
-    const startedInline = await zen.rightClickStartedInlineEdit(original);
+    const startedInline = await zen.badge.rightClick(original);
     test.info().annotations.push({
       type: "interaction",
       description: "faithful right-click (full button-2 sequence)",
@@ -67,32 +84,26 @@ test.describe("Group badge editing", () => {
     expect(startedInline).toBe(false);
 
     // A single right click opens the real native panel (it used to take two).
-    await zen.waitForEditPanel();
-    expect(await zen.editPanelOpen()).toBe(true);
-    expect(await zen.inlineInputExists(original)).toBe(false);
+    await zen.panel.waitForOpen();
+    expect(await zen.panel.isOpen()).toBe(true);
+    expect(await zen.badge.hasInput(original)).toBe(false);
   });
 
   test("right-clicking mid-rename opens the native panel and ends the inline edit", async ({
     zen,
   }) => {
     const original = "Switch To Panel";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
     // Enter inline edit, then right-click. Mid-rename the badge shows the HTML
     // input (the XUL label is hidden), so the right click lands on the input --
     // it must still hand off to the native panel and tear the inline edit down.
-    await zen.clickLabelOnce(original);
-    await zen.driver.wait(
-      async () => await zen.labelIsEditing(original),
-      5_000,
-      "badge did not enter inline-edit mode before the right click",
-      150,
-    );
+    await zen.badge.startRename(original);
 
-    await zen.rightClickInlineInput(original);
-    await zen.waitForEditPanel();
-    expect(await zen.editPanelOpen()).toBe(true);
-    expect(await zen.labelIsEditing(original)).toBe(false);
+    await zen.badge.rightClickInput(original);
+    await zen.panel.waitForOpen();
+    expect(await zen.panel.isOpen()).toBe(true);
+    expect(await zen.badge.isEditing(original)).toBe(false);
   });
 
   // PANEL-3: the redundant "Save and close group" action is hidden.
@@ -100,19 +111,19 @@ test.describe("Group badge editing", () => {
     zen,
   }) => {
     const label = "Save Hidden";
-    await zen.createGroup(label, "blue", 2);
+    await zen.groups.create(label, "blue", 2);
 
-    await zen.rightClickStartedInlineEdit(label);
-    await zen.waitForEditPanel();
+    await zen.badge.rightClick(label);
+    await zen.panel.waitForOpen();
 
     // Delete group stays; Save and close group is hidden (same effect for an
     // already-saved group).
     expect(
-      await zen.nativePanelButtonExists("tabGroupEditor_deleteGroup"),
+      await zen.panel.hasAction("tabGroupEditor_deleteGroup"),
       "Delete group must remain available",
     ).toBe(true);
     expect(
-      await zen.nativePanelButtonHidden("tabGroupEditor_saveAndCloseGroup"),
+      await zen.panel.isActionHidden("tabGroupEditor_saveAndCloseGroup"),
     ).toBe(true);
   });
 
@@ -121,24 +132,58 @@ test.describe("Group badge editing", () => {
     zen,
   }) => {
     const label = "Ungroup Me";
-    await zen.createGroup(label, "blue", 3);
-    const eligibleBefore = await zen.collectCount();
+    await zen.groups.create(label, "blue", 3);
+    const eligibleBefore = await zen.tabs.eligibleCount();
 
-    await zen.rightClickStartedInlineEdit(label);
-    await zen.waitForEditPanel();
+    await zen.badge.rightClick(label);
+    await zen.panel.waitForOpen();
 
-    await zen.activatePanelButton("tabGroupEditor_ungroupTabs");
+    await zen.panel.activate("tabGroupEditor_ungroupTabs");
 
     // The group dissolves...
-    await zen.driver.wait(
-      async () => !(await zen.groupLabelExists(label)),
-      5_000,
+    await zen.chrome.waitUntil(
+      async () => !(await zen.groups.exists(label)),
       `group "${label}" was not ungrouped`,
-      150,
     );
-    expect(await zen.groupLabelExists(label)).toBe(false);
+    expect(await zen.groups.exists(label)).toBe(false);
     // ...but every tab stays open (ungrouped, still eligible to tidy).
-    expect(await zen.collectCount()).toBe(eligibleBefore);
+    expect(await zen.tabs.eligibleCount()).toBe(eligibleBefore);
+  });
+
+  // PANEL-5: with the panel open on Keep, a re-tidy dissolves another group.
+  test("the native panel survives the removal of another group", async ({
+    zen,
+  }) => {
+    await zen.groups.create("Keep", "blue", 2);
+    await zen.groups.create("Drop", "red", 2);
+    await zen.badge.rightClick("Keep");
+    await zen.panel.waitForOpen();
+
+    await zen.model.replyWith({
+      groups: [{ name: "Keep", tabs: [0, 1, 2, 3] }],
+    });
+    await zen.chrome.exec(() => window.zenTidyTabs.run());
+
+    expect(await zen.groups.labels()).toEqual(["Keep"]);
+    expect(await zen.panel.isOpen()).toBe(true);
+  });
+
+  test("the native panel closes with its group", async ({ zen }) => {
+    await zen.groups.create("Drop", "red", 2);
+    await zen.tabs.open(2);
+    await zen.badge.rightClick("Drop");
+    await zen.panel.waitForOpen();
+
+    await zen.model.replyWith({
+      groups: [{ name: "New", tabs: [0, 1, 2, 3] }],
+    });
+    await zen.chrome.exec(() => window.zenTidyTabs.run());
+
+    expect(await zen.groups.labels()).toEqual(["New"]);
+    await zen.chrome.waitUntil(
+      async () => !(await zen.panel.isOpen()),
+      "the panel stayed open on a group that is gone",
+    );
   });
 
   // ---- durability: rapid and erratic gestures ------------------------------
@@ -147,48 +192,34 @@ test.describe("Group badge editing", () => {
     zen,
   }) => {
     const original = "Spam Left";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
-    const how = await zen.spamClickLabel(original, 12);
-    test.info().annotations.push({ type: "interaction", description: how });
+    await zen.badge.spamClick(original, 12);
 
-    await zen.driver.wait(
-      async () => await zen.labelIsEditing(original),
-      5_000,
-      "badge was not in inline-edit mode after spam left-clicks",
-      150,
-    );
-    expect(await zen.editPanelOpen()).toBe(false);
+    await zen.badge.waitForEditing(original);
+    expect(await zen.panel.isOpen()).toBe(false);
 
     // The badge is still usable: a rename commits cleanly.
     const renamed = "Survived Spam";
-    await zen.commitInlineRename(original, renamed);
-    await zen.driver.wait(
-      async () => await zen.groupLabelExists(renamed),
-      5_000,
+    await zen.badge.commit(original, renamed);
+    await zen.chrome.waitUntil(
+      async () => await zen.groups.exists(renamed),
       `group was not renamed to "${renamed}" after spam clicks`,
-      150,
     );
-    expect(await zen.groupLabelExists(renamed)).toBe(true);
+    expect(await zen.groups.exists(renamed)).toBe(true);
   });
 
   test("double left-click stays inline and never opens the panel", async ({
     zen,
   }) => {
     const original = "Double Left";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
-    const how = await zen.doubleClickLabel(original);
-    test.info().annotations.push({ type: "interaction", description: how });
+    await zen.badge.doubleClick(original);
 
-    await zen.driver.wait(
-      async () => await zen.labelIsEditing(original),
-      5_000,
-      "badge was not in inline-edit mode after a double left-click",
-      150,
-    );
-    expect(await zen.editPanelOpen()).toBe(false);
-    expect(await zen.groupLabelExists(original)).toBe(true);
+    await zen.badge.waitForEditing(original);
+    expect(await zen.panel.isOpen()).toBe(false);
+    expect(await zen.groups.exists(original)).toBe(true);
   });
 
   test("clicking the inline input never collapses the group", async ({
@@ -199,44 +230,32 @@ test.describe("Group badge editing", () => {
     // handler, which would collapse the group and leave the badge stuck in its
     // collapsed, selected-looking style.
     const original = "No Collapse";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
-    await zen.clickLabelOnce(original);
-    await zen.driver.wait(
-      async () => await zen.labelIsEditing(original),
-      5_000,
-      "badge did not enter inline-edit mode after a left click",
-      150,
-    );
-    expect(await zen.groupIsCollapsed(original)).toBe(false);
+    await zen.badge.startRename(original);
+    expect(await zen.groups.isCollapsed(original)).toBe(false);
 
-    expect(await zen.clickInlineInput()).toBe(true);
+    await zen.badge.clickInput(original);
 
-    await zen.driver.sleep(200);
-    expect(await zen.groupIsCollapsed(original)).toBe(false);
-    expect(await zen.labelIsEditing(original)).toBe(true);
+    await zen.chrome.driver.sleep(200);
+    expect(await zen.groups.isCollapsed(original)).toBe(false);
+    expect(await zen.badge.isEditing(original)).toBe(true);
   });
 
   test("erratic alternating clicks never leave a stuck inline edit", async ({
     zen,
   }) => {
     const original = "Erratic";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
     // 10 alternating left/right gestures. Right-click opens Zen's native panel
     // (covered on its own above); here we only care that hammering the badge
     // never strands it mid-rename.
-    const how = await zen.alternateClicksLabel(original, 10);
-    test.info().annotations.push({ type: "interaction", description: how });
+    await zen.badge.alternateClicks(original, 10);
 
-    await zen.driver.wait(
-      async () => !(await zen.labelIsEditing(original)),
-      5_000,
-      "erratic gestures left a stuck inline edit",
-      150,
-    );
-    expect(await zen.labelIsEditing(original)).toBe(false);
-    expect(await zen.groupLabelExists(original)).toBe(true);
+    await zen.badge.waitForNotEditing(original);
+    expect(await zen.badge.isEditing(original)).toBe(false);
+    expect(await zen.groups.exists(original)).toBe(true);
   });
 
   test("inline edit disables window-dragging on the empty sidebar", async ({
@@ -248,61 +267,49 @@ test.describe("Group badge editing", () => {
     // edit stuck. While editing, the script marks the chrome root and forces
     // that region to no-drag so a single click still dismisses.
     const original = "Drag Region";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
     // Baseline: not editing -> no marker.
-    expect(await zen.editingRootMarked()).toBe(false);
+    expect(await zen.badge.isRootMarked()).toBe(false);
 
-    await zen.clickLabelOnce(original);
-    await zen.driver.wait(
-      async () => await zen.inlineInputExists(original),
-      5_000,
+    await zen.badge.click(original);
+    await zen.chrome.waitUntil(
+      async () => await zen.badge.hasInput(original),
       "badge did not enter inline-edit mode",
-      150,
     );
 
     // While editing: the root is marked, so the BADGE-7 rule (present in the
     // injected CSS) now applies to the empty sidebar. Gecko doesn't expose
     // -moz-window-dragging via getComputedStyle, so we verify both halves of the
     // mechanism -- the marker and the rule -- rather than the resolved value.
-    expect(await zen.editingRootMarked()).toBe(true);
-    expect(await zen.hasDragOverrideRule()).toBe(true);
+    expect(await zen.badge.isRootMarked()).toBe(true);
+    expect(await zen.badge.hasDragOverrideRule()).toBe(true);
 
     // After the edit ends, the override is removed.
-    await zen.commitInlineRename(original, "Drag Done");
-    await zen.driver.wait(
-      async () => !(await zen.editingRootMarked()),
-      5_000,
+    await zen.badge.commit(original, "Drag Done");
+    await zen.chrome.waitUntil(
+      async () => !(await zen.badge.isRootMarked()),
       "inline-edit marker was not cleared after the edit ended",
-      150,
     );
-    expect(await zen.editingRootMarked()).toBe(false);
+    expect(await zen.badge.isRootMarked()).toBe(false);
   });
 
   test("pressing Escape during inline rename keeps the original name", async ({
     zen,
   }) => {
     const original = "Keep Me";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
-    const how = await zen.clickLabelOnce(original);
-    test.info().annotations.push({ type: "interaction", description: how });
-
-    await zen.driver.wait(
-      async () => await zen.labelIsEditing(original),
-      5_000,
-      "badge did not enter inline-edit mode after a left click",
-      150,
-    );
+    await zen.badge.startRename(original);
 
     // Type a new name, then abandon the edit with Escape.
-    await zen.cancelInlineRename(original, "Typed But Discarded");
+    await zen.badge.cancel(original, "Typed But Discarded");
 
     // Give the commit/blur handlers a beat, then confirm nothing changed.
-    await zen.driver.sleep(400);
-    expect(await zen.groupLabelExists(original)).toBe(true);
-    expect(await zen.groupLabelExists("Typed But Discarded")).toBe(false);
-    expect(await zen.labelIsEditing(original)).toBe(false);
+    await zen.chrome.driver.sleep(400);
+    expect(await zen.groups.exists(original)).toBe(true);
+    expect(await zen.groups.exists("Typed But Discarded")).toBe(false);
+    expect(await zen.badge.isEditing(original)).toBe(false);
   });
 
   // ---- real pointer + keyboard (headed only) ------------------------------
@@ -315,54 +322,42 @@ test.describe("Group badge editing", () => {
   test("a real left click + typing renames the group", async ({ zen }) => {
     test.skip(HEADLESS, "needs real pointer/keyboard input");
     const original = "Real Rename";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
-    await zen.realRenameInline(original, "Really Renamed");
+    await zen.badge.realClick(original);
+    await zen.badge.realType("Really Renamed");
+    await zen.badge.realEnter();
 
-    await zen.driver.wait(
-      async () => await zen.groupLabelExists("Really Renamed"),
-      5_000,
+    await zen.chrome.waitUntil(
+      async () => await zen.groups.exists("Really Renamed"),
       "a real click + typing did not rename the group",
-      150,
     );
-    expect(await zen.groupLabelExists("Really Renamed")).toBe(true);
-    expect(await zen.groupLabelExists(original)).toBe(false);
+    expect(await zen.groups.exists("Really Renamed")).toBe(true);
+    expect(await zen.groups.exists(original)).toBe(false);
   });
 
   test("a single real click away saves the inline edit", async ({ zen }) => {
     test.skip(HEADLESS, "needs real pointer input");
     const original = "Click Away";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
-    await zen.realClickLabel(original);
-    await zen.driver.wait(
-      async () => await zen.labelIsEditing(original),
-      5_000,
-      "a real left click did not enter inline-edit mode",
-      150,
-    );
+    await zen.badge.realClick(original);
+    await zen.badge.waitForEditing(original);
 
     const renamed = "Saved By Click Away";
-    await zen.typeInline(renamed);
+    await zen.badge.realType(renamed);
 
     // One click away is enough to exit; it used to take two.
-    await zen.realClickAway();
-    await zen.driver.wait(
-      async () => !(await zen.labelIsEditing(original)),
-      5_000,
-      "a single real click away did not leave inline-edit mode",
-      150,
-    );
-    expect(await zen.labelIsEditing(original)).toBe(false);
+    await zen.badge.realClickAway();
+    await zen.badge.waitForNotEditing(original);
+    expect(await zen.badge.isEditing(original)).toBe(false);
 
-    await zen.driver.wait(
-      async () => await zen.groupLabelExists(renamed),
-      5_000,
+    await zen.chrome.waitUntil(
+      async () => await zen.groups.exists(renamed),
       "a single real click away did not save the typed name",
-      150,
     );
-    expect(await zen.groupLabelExists(renamed)).toBe(true);
-    expect(await zen.groupLabelExists(original)).toBe(false);
+    expect(await zen.groups.exists(renamed)).toBe(true);
+    expect(await zen.groups.exists(original)).toBe(false);
   });
 
   test("the inline input hugs its text and grows as you type", async ({
@@ -370,24 +365,19 @@ test.describe("Group badge editing", () => {
   }) => {
     test.skip(HEADLESS, "needs real layout");
     const original = "Hi";
-    await zen.createGroup(original, "blue", 2);
+    await zen.groups.create(original, "blue", 2);
 
-    await zen.realClickLabel(original);
-    await zen.driver.wait(
-      async () => await zen.labelIsEditing(original),
-      5_000,
-      "a real left click did not enter inline-edit mode",
-      150,
-    );
+    await zen.badge.realClick(original);
+    await zen.badge.waitForEditing(original);
 
-    const short = await zen.inlineMetrics(original);
+    const short = await zen.badge.widths(original);
     // A short name must not balloon the field to the full sidebar width.
     expect(short.input).toBeGreaterThan(0);
     expect(short.input).toBeLessThan(short.strip * 0.6);
 
     // Typing a longer name grows the field, but it still never overflows.
-    await zen.setInlineValue(original, "a considerably longer group name");
-    const long = await zen.inlineMetrics(original);
+    await zen.badge.setText(original, "a considerably longer group name");
+    const long = await zen.badge.widths(original);
     expect(long.input).toBeGreaterThan(short.input);
     expect(long.input).toBeLessThanOrEqual(long.strip);
   });

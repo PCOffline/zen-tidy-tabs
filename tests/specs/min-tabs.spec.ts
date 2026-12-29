@@ -1,43 +1,31 @@
 import { expect, test } from "../src/fixtures";
 
-// CONFIG.grouping.minTabs in index.uc.js — runTidy() refuses to tidy fewer than
-// this many eligible tabs, and bails *before* contacting the model.
-const MIN_TABS = 3;
-
+// TIDY-4: a tidy needs 3 eligible tabs.
 test.describe("Minimum tabs", () => {
-  test.beforeEach(async ({ zen }) => {
-    await zen.reset();
-  });
+  for (const count of [1, 2]) {
+    test(`refuses to tidy ${count} tab(s) and never calls the model`, async ({
+      zen,
+    }) => {
+      await zen.tabs.open(count);
+      expect(await zen.tabs.eligibleCount()).toBe(count);
 
-  test("refuses to tidy below the minimum and never calls the model", async ({
-    zen,
-  }) => {
-    // Arrange: keep the eligible-tab count under the minimum.
-    await zen.openTabs(1, "Lonely ");
-    const n = await zen.collectCount();
-    expect(
-      n,
-      `precondition: fewer than the ${MIN_TABS}-tab minimum`,
-    ).toBeLessThan(MIN_TABS);
+      const outcome = await zen.tidy({
+        groups: [{ name: "Nope", tabs: [0, 1] }],
+      });
 
-    // A stub that *would* group the tabs if the model were ever consulted.
-    await zen.installFetchStub({ groups: [{ name: "Nope", tabs: [0, 1] }] });
+      expect(outcome).toBe("Need at least 3 tabs to tidy.");
+      expect(await zen.model.callCount()).toBe(0);
+      expect(await zen.groups.labels()).toEqual([]);
+    });
+  }
 
-    try {
-      const how = await zen.clickButton();
-      test.info().annotations.push({ type: "interaction", description: how });
+  test("proceeds at exactly the minimum", async ({ zen }) => {
+    await zen.tabs.open(3);
+    expect(await zen.tabs.eligibleCount()).toBe(3);
 
-      // runTidy() bails synchronously after the min-tabs check; give it a beat
-      // to prove nothing async (a model call, group creation) ever happens.
-      await zen.driver.sleep(1500);
+    await zen.tidy({ groups: [{ name: "Trio", tabs: [0, 1, 2] }] });
 
-      expect(
-        await zen.fetchStubCallCount(),
-        "the model must not be called when below the minimum",
-      ).toBe(0);
-      expect(await zen.groupLabels(), "no tab groups are created").toEqual([]);
-    } finally {
-      await zen.restoreFetch();
-    }
+    expect(await zen.model.callCount()).toBe(1);
+    expect(await zen.groups.labels()).toEqual(["Trio"]);
   });
 });

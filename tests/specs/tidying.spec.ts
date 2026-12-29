@@ -1,275 +1,151 @@
 import { expect, test } from "../src/fixtures";
-import type { GroupingPlan } from "../src/zen-driver";
-
-/**
- * Build a deterministic two-group plan covering tab indices 0..n-1, matching
- * the schema ai.parseGroups() expects: { groups: [{ name, tabs: [idx...] }] }.
- */
-function twoGroupPlan(n: number): {
-  grouping: GroupingPlan;
-  expected: string[];
-} {
-  const half = Math.max(1, Math.floor(n / 2));
-  const research: number[] = [];
-  const reading: number[] = [];
-  for (let i = 0; i < n; i++) {
-    (i < half ? research : reading).push(i);
-  }
-  return {
-    grouping: {
-      groups: [
-        { name: "Research", tabs: research },
-        { name: "Reading", tabs: reading },
-      ],
-    },
-    expected: ["Research", "Reading"],
-  };
-}
-
-/**
- * Build a two-group plan over tab indices 0..n-1 using the supplied names, so a
- * re-tidy can reorganize the SAME tabs into differently-named groups.
- */
-function renamedPlan(
-  n: number,
-  names: [string, string],
-): { grouping: GroupingPlan; expected: string[] } {
-  const half = Math.max(1, Math.floor(n / 2));
-  const a: number[] = [];
-  const b: number[] = [];
-  for (let i = 0; i < n; i++) {
-    (i < half ? a : b).push(i);
-  }
-  return {
-    grouping: {
-      groups: [
-        { name: names[0], tabs: a },
-        { name: names[1], tabs: b },
-      ],
-    },
-    expected: [...names],
-  };
-}
-
-/**
- * Build a plan that overflows the single-tab budget (TIDY-13): one multi-tab
- * group seeds a budget of exactly one singleton, the first ungrouped singleton
- * is kept, and every later singleton must collapse into a trailing "Other".
- */
-function singletonBudgetPlan(n: number): {
-  grouping: GroupingPlan;
-  present: string[];
-  collapsed: string[];
-} {
-  const groups = [{ name: "Pair", tabs: [0, 1] }];
-  const present = ["Pair"];
-  const collapsed: string[] = [];
-  for (let i = 2; i < n; i++) {
-    const name = i === 2 ? "Keep One" : `Drop ${i}`;
-    groups.push({ name, tabs: [i] });
-    if (i === 2) {
-      present.push(name);
-    } else {
-      collapsed.push(name);
-    }
-  }
-  // Surplus singletons (and any omitted tab) land in "Other".
-  if (collapsed.length > 0) {
-    present.push("Other");
-  }
-  return { grouping: { groups }, present, collapsed };
-}
 
 test.describe("Tidying", () => {
-  test.beforeEach(async ({ zen }) => {
-    await zen.reset();
-  });
-
+  // TIDY-3
   test("collecting skips pinned, empty, and glance tabs", async ({ zen }) => {
-    // TIDY-3: collect() excludes tabs that are pinned, Zen empty, or Zen glance.
-    // Arrange: a known set of plain, eligible tabs.
-    await zen.openTabs(4, "Eligible ");
-    const eligibleBefore = await zen.collectCount();
-    const totalBefore = await zen.totalTabCount();
+    await zen.tabs.open(4);
+    const eligible = await zen.tabs.eligibleCount();
+    const total = await zen.tabs.count();
 
-    // Act: add one pinned, one empty, and one glance tab -- all ineligible.
-    const added = await zen.openIneligibleTabs();
+    const added = await zen.tabs.openIneligible();
 
-    // Assert: the window really grew by the ineligible tabs, yet not one of them
-    // is collected, so the eligible count is unchanged.
-    const totalAfter = await zen.totalTabCount();
-    const eligibleAfter = await zen.collectCount();
-    expect(
-      totalAfter - totalBefore,
-      "the ineligible tabs were actually opened",
-    ).toBe(added);
-    expect(
-      eligibleAfter,
-      "pinned, empty, and glance tabs are never collected",
-    ).toBe(eligibleBefore);
+    expect(await zen.tabs.count()).toBe(total + added);
+    expect(await zen.tabs.eligibleCount()).toBe(eligible);
   });
 
+  // TIDY-3
+  test("a tidy leaves a split view alone", async ({ zen }) => {
+    await zen.tabs.open(5);
+    await zen.tabs.split(2);
+    expect(await zen.tabs.eligibleCount()).toBe(3);
+
+    await zen.tidy({ groups: [{ name: "Rest", tabs: [0, 1, 2] }] });
+
+    expect(await zen.groups.tabCount("Rest")).toBe(3);
+    expect(await zen.tabs.splitSizes()).toEqual([2]);
+  });
+
+  // CONTROL-3, TIDY-8
   test("tidying the tabs actually works", async ({ zen }) => {
-    // Arrange: several ungrouped tabs and a stubbed OpenRouter response that
-    // sorts them into two known groups.
-    await zen.openTabs(4, "Tidy Page ");
-    const n = await zen.collectCount();
-    expect(n, "should have tabs to tidy").toBeGreaterThanOrEqual(2);
+    await zen.tabs.open(5);
 
-    const { grouping, expected } = twoGroupPlan(n);
-    await zen.installFetchStub(grouping);
+    await zen.tidy({
+      groups: [
+        { name: "Research", tabs: [0, 1] },
+        { name: "Reading", tabs: [2, 3] },
+      ],
+    });
 
-    try {
-      // Act: click the real Tidy control.
-      const how = await zen.clickButton();
-      test.info().annotations.push({ type: "interaction", description: how });
-
-      // Assert: the script created native tab groups with the planned names,
-      // each containing tabs.
-      await zen.driver.wait(
-        async () => {
-          const labels = await zen.groupLabels();
-          return expected.every((name) => labels.includes(name));
-        },
-        30_000,
-        `expected tab groups ${expected.join(", ")} were not created`,
-        400,
-      );
-
-      const labels = await zen.groupLabels();
-      for (const name of expected) {
-        expect(labels, `group "${name}" exists`).toContain(name);
-        expect(
-          await zen.groupTabCount(name),
-          `group "${name}" has tabs`,
-        ).toBeGreaterThan(0);
-      }
-    } finally {
-      await zen.restoreFetch();
-    }
+    expect(await zen.groups.labels()).toEqual(["Research", "Reading", "Other"]);
+    expect(await zen.groups.tabCount("Research")).toBe(2);
+    expect(await zen.groups.tabCount("Reading")).toBe(2);
+    expect(await zen.groups.tabCount("Other"), "the omitted tab").toBe(1);
   });
 
-  test("collapses surplus single-tab groups into Other", async ({ zen }) => {
-    // TIDY-13: at most (multi-tab group count) single-tab groups survive; the
-    // rest fold into a trailing "Other" group.
-    await zen.openTabs(5, "Budget Page ");
-    const n = await zen.collectCount();
-    expect(
-      n,
-      "need enough tabs to overflow the singleton budget",
-    ).toBeGreaterThanOrEqual(4);
-
-    const { grouping, present, collapsed } = singletonBudgetPlan(n);
-    await zen.installFetchStub(grouping);
-
-    try {
-      await zen.clickButton();
-
-      await zen.driver.wait(
-        async () => {
-          const labels = await zen.groupLabels();
-          return present.every((name) => labels.includes(name));
-        },
-        30_000,
-        `expected groups ${present.join(", ")} were not created`,
-        400,
-      );
-
-      const labels = await zen.groupLabels();
-      for (const name of present) {
-        expect(labels, `group "${name}" exists`).toContain(name);
-      }
-      for (const name of collapsed) {
-        expect(
-          labels,
-          `surplus singleton "${name}" was collapsed into Other`,
-        ).not.toContain(name);
-      }
-      expect(
-        await zen.groupTabCount("Other"),
-        "Other holds the collapsed singletons",
-      ).toBe(collapsed.length);
-    } finally {
-      await zen.restoreFetch();
-    }
-  });
-
+  // TIDY-7, TIDY-9, TIDY-12
   test("re-tidying never paints the old groups beneath the new ones", async ({
     zen,
   }) => {
-    // TIDY-12 (re-tidy reconsiders already-grouped tabs), TIDY-7, TIDY-9.
-    // Arrange: tidy once into two known groups.
-    await zen.openTabs(6, "Re-tidy Page ");
-    const n = await zen.collectCount();
-    expect(n, "should have tabs to tidy").toBeGreaterThanOrEqual(2);
+    await zen.tabs.open(6);
+    await zen.tidy({
+      groups: [
+        { name: "Research", tabs: [0, 1, 2] },
+        { name: "Reading", tabs: [3, 4, 5] },
+      ],
+    });
 
-    const first = renamedPlan(n, ["Research", "Reading"]);
-    await zen.installFetchStub(first.grouping);
-    try {
-      await zen.clickButton();
-      await zen.driver.wait(
-        async () => {
-          const labels = await zen.groupLabels();
-          return first.expected.every((name) => labels.includes(name));
-        },
-        30_000,
-        `first tidy did not create ${first.expected.join(", ")}`,
-        400,
-      );
-    } finally {
-      await zen.restoreFetch();
-    }
+    await zen.groups.watchForFlicker();
+    await zen.tidy({
+      groups: [
+        // Mixed, so that neither old group is kept by its tabs (TIDY-24).
+        { name: "Work", tabs: [0, 1, 3, 4] },
+        { name: "Personal", tabs: [2, 5] },
+      ],
+    });
+    const worst = await zen.groups.stopWatching();
 
-    // Act: re-tidy the SAME tabs into differently-named groups. This abandons
-    // the original groups, which is exactly the situation that used to leave
-    // emptied husks painted beneath the freshly built groups for a frame. The
-    // watcher samples the DOM on every mutation across the whole operation.
-    const second = renamedPlan(n, ["Work", "Personal"]);
-    await zen.startReTidyWatch();
-    await zen.installFetchStub(second.grouping);
-    let report: Awaited<ReturnType<typeof zen.stopReTidyWatch>>;
-    try {
-      await zen.clickButton();
-      await zen.driver.wait(
-        async () => {
-          const labels = await zen.groupLabels();
-          return (
-            second.expected.every((name) => labels.includes(name)) &&
-            first.expected.every((name) => !labels.includes(name))
-          );
-        },
-        30_000,
-        `re-tidy did not converge to ${second.expected.join(", ")}`,
-        400,
-      );
-    } finally {
-      report = await zen.stopReTidyWatch();
-      await zen.restoreFetch();
-    }
-
-    // Assert: at no observed moment did more than the two planned groups exist,
-    // and no group label was ever duplicated. Either would mean the old groups
-    // were still on screen while the new ones were built -- the re-tidy flicker.
+    expect((await zen.groups.labels()).sort()).toEqual(["Personal", "Work"]);
     expect(
-      report.maxLabelled,
-      `never more than ${second.expected.length} groups at once (peak labels: ${report.labelsAtPeak.join(", ")})`,
-    ).toBeLessThanOrEqual(second.expected.length);
-    expect(
-      report.maxDuplicate,
-      "no group label was ever duplicated mid-retidy",
-    ).toBe(1);
+      worst.maxLabelled,
+      `labels on screen at the worst moment: ${worst.labelsAtPeak.join(", ")}`,
+    ).toBeLessThanOrEqual(2);
+    expect(worst.maxDuplicate, "no label is ever on screen twice").toBe(1);
+  });
 
-    // And the end state is exactly the re-tidied groups.
-    const labels = await zen.groupLabels();
-    for (const name of second.expected) {
-      expect(labels, `group "${name}" exists`).toContain(name);
-      expect(
-        await zen.groupTabCount(name),
-        `group "${name}" has tabs`,
-      ).toBeGreaterThan(0);
-    }
-    for (const name of first.expected) {
-      expect(labels, `old group "${name}" is gone`).not.toContain(name);
-    }
+  // TIDY-7
+  test("a re-tidy keeps a name-matched group in place (position + colour)", async ({
+    zen,
+  }) => {
+    await zen.tabs.open(5);
+    await zen.tidy({
+      groups: [
+        { name: "First", tabs: [0, 1] },
+        { name: "Keep", tabs: [2, 3, 4] },
+      ],
+    });
+    const color = await zen.groups.color("Keep");
+    expect(color).not.toBe("");
+
+    // Matched by name whatever its case; one tab moves in.
+    await zen.tidy({
+      groups: [
+        { name: " keep ", tabs: [1, 2, 3, 4] },
+        { name: "First", tabs: [0] },
+      ],
+    });
+
+    expect(await zen.groups.labels()).toEqual(["First", "Keep"]);
+    expect(await zen.groups.color("Keep")).toBe(color);
+    expect(await zen.groups.tabCount("Keep")).toBe(4);
+    expect(await zen.groups.tabCount("First")).toBe(1);
+  });
+
+  // TIDY-24
+  test("a re-tidy keeps a renamed group in place (position + colour)", async ({
+    zen,
+  }) => {
+    await zen.tabs.open(6);
+    await zen.tidy({
+      groups: [
+        { name: "Trips", tabs: [0, 1, 2] },
+        { name: "Recipes", tabs: [3, 4, 5] },
+      ],
+    });
+    const trips = await zen.groups.color("Trips");
+    const recipes = await zen.groups.color("Recipes");
+
+    // Planned in the other order, so new groups would swap their colours.
+    await zen.tidy({
+      groups: [
+        { name: "Cooking", tabs: [2, 3, 4, 5] },
+        { name: "Travel", tabs: [0, 1] },
+      ],
+    });
+
+    expect(await zen.groups.labels()).toEqual(["Travel", "Cooking"]);
+    expect(await zen.groups.color("Travel")).toBe(trips);
+    expect(await zen.groups.color("Cooking")).toBe(recipes);
+    expect(await zen.groups.tabCount("Cooking")).toBe(4);
+  });
+
+  // TIDY-19
+  test("a re-tidy never gives a new group a kept group's colour", async ({
+    zen,
+  }) => {
+    await zen.tabs.open(6);
+    // The rest goes to Other, which a new group never keeps (TIDY-24).
+    await zen.tidy({ groups: [{ name: "Keep", tabs: [0, 1, 2] }] });
+
+    // Keep holds the palette's first colour, and Fresh comes before it.
+    await zen.tidy({
+      groups: [
+        { name: "Fresh", tabs: [3, 4, 5] },
+        { name: "Keep", tabs: [0, 1, 2] },
+      ],
+    });
+
+    const fresh = await zen.groups.color("Fresh");
+    expect(fresh).not.toBe("");
+    expect(fresh).not.toBe(await zen.groups.color("Keep"));
   });
 });

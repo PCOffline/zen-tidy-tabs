@@ -8,1815 +8,206 @@
 // @version        0.5.0
 // @include        main
 // ==/UserScript==
+"use strict";(()=>{var r={debug:!1,prefs:{apiKey:"zen-tidy-tabs.apikey",model:"zen-tidy-tabs.model",labelStyle:"zen-tidy-tabs.labelstyle",urlMode:"zen-tidy-tabs.urlmode"},api:{endpoint:"https://openrouter.ai/api/v1/chat/completions",defaultModel:"openai/gpt-4o-mini",maxTokens:2048,maxTokensCeiling:8192,tokensPerTab:24,tokensBuffer:256,temperature:0,seed:7,timeoutMs:9e4,errorBodyMaxChars:300,outputPreviewMaxChars:200,referer:"https://github.com/PCOffline/zen-tidy-tabs",title:"Zen Tidy Tabs"},ui:{controlId:"zen-tidy-tabs-button",styleId:"zen-tidy-tabs-style",overlayId:"zen-tidy-tabs-overlay",notificationValue:"zen-tidy-tabs-msg",label:"🧹 Tidy",busyLabel:"↻ Tidying…",tooltip:"Tidy tabs with AI",clearButtonClass:"zen-workspace-close-unpinned-tabs-button",editingLabelClass:"zen-tidy-tabs-inline-editing",editingRootClass:"zen-tidy-tabs-editing",inlineInputClass:"zen-tidy-tabs-inline-input"},panel:{hideSaveAndClose:!0,overrideUngroup:!0,ids:{saveAndClose:"tabGroupEditor_saveAndCloseGroup",ungroup:"tabGroupEditor_ungroupTabs"}},grouping:{colors:["blue","red","yellow","green","pink","purple","cyan","orange","gray"],minTabs:3,minGroups:2,maxGroups:8,targetTabsPerGroup:3},snapshot:{titleMax:160,urlMax:120},timing:{emptyCheckDelayMs:80,emptyCheckIntervalMs:150,emptyCheckMaxTries:6,emptyWatcherDebounceMs:500,notifyDurationMs:6e3,mountRetryMs:250,mountMaxAttempts:40}};var x=e=>{let t=`[Zen Tidy Tabs] [${e}]`;return{info:(...o)=>console.info(t,...o),warn:(...o)=>console.warn(t,...o),error:(...o)=>console.error(t,...o),debug:(...o)=>{r.debug&&console.debug(t,...o)}}},c={init:x("Initialization"),config:x("Config"),dom:x("DOM"),styles:x("Styles"),ai:x("AI"),groups:x("Groups"),tidy:x("Tidy"),user:x("User Interaction"),diagnose:x("Diagnostics")};var Qe=()=>{if(typeof window<"u"&&window.gBrowser)return window;try{let e=Services.wm.getMostRecentWindow("navigator:browser");return e?.gBrowser?e:null}catch(e){return c.init.error("Could not resolve a browser window via Services.wm; gBrowser is unavailable.",e),null}},O=Qe();if(!O){let e="No window with gBrowser found. Use the Browser Console (Ctrl+Shift+J) with devtools.chrome.enabled = true.";throw c.init.error(`Startup aborted: ${e}`),new Error(e)}var y=O,p=O.document,g=O.gBrowser;var E=e=>(e?.getAttribute("label")||e?.label||"").trim(),ae=e=>e.color??e.getAttribute("color")??"",R=e=>[...e.tabs??e.querySelectorAll("tab, .tabbrowser-tab")],z=(e,t)=>{e.label=t,e.setAttribute("label",t)},ie=(e,t)=>{e.color=t,e.setAttribute("color",t)},W=()=>y.gZenWorkspaces?.activeWorkspaceElement??p.querySelector("zen-workspace[active]")??g.selectedTab?.closest(".zen-workspace-tabs-section")??p.querySelector("zen-workspace"),S=()=>g.selectedTab?.closest(".zen-workspace-tabs-section")??p.querySelector(".zen-workspace-tabs-section[active]")??p.querySelector(".zen-workspace-tabs-section"),B=e=>[...e.querySelectorAll("tab-group, tab, .tabbrowser-tab")].find(t=>t.matches("tab-group, .tab-group")||!(t.pinned||t.hasAttribute("zen-essential")))??null,le="toolbarbutton, button, label, span, hbox, vbox, toolbaritem, div, image, [label], [tooltiptext]",et=(e,t)=>{try{return getComputedStyle(e,t).content??""}catch{return""}},_=e=>{let t=o=>(o??"").trim().toLowerCase()==="clear";return e.classList.contains(r.ui.clearButtonClass)||t(e.getAttribute("label"))||t(e.textContent)||e.children.length===0&&["::before","::after"].some(o=>/clear/i.test(et(e,o)))},ce=e=>[...e.querySelectorAll(le)].filter(_),Z=()=>{for(let e of[W(),S(),p]){let t=e?.querySelector(`.${r.ui.clearButtonClass}`);if(t)return t;for(let o of e?.querySelectorAll(le)??[])if(_(o))return o}return null},L=e=>{if(!e)return"null";let t=e.id?`#${e.id}`:"",o=e.classList[0]?`.${e.classList[0]}`:"";return e.tagName.toLowerCase()+t+o};var tt=12,ot=8,K=e=>{let t=[];for(let o=e;o&&t.length<ot;)t.unshift(L(o)),o=o.parentElement;return t.join(" > ")},q=()=>{let e=S(),t=ce(p);c.diagnose.info({addTabGroup:typeof g.addTabGroup,openTabs:g.tabs.length,selectedTab:K(g.selectedTab),activeSection:L(e),sectionChildren:[...e?.children??[]].map(L),firstNormalNode:L(e&&B(e)),clearControl:L(Z()),clearCandidates:t.slice(0,tt).map(K),newTabButton:K(p.querySelector("#tabs-newtab-button, [command='cmd_newNavigatorTab'], .tabs-newtab-button, #vertical-tabs-newtab-button"))})};var N="Other",T=e=>e.trim().toLowerCase(),Y=e=>T(e)===T(N),nt=e=>{let t=[e,e.match(/\{[\s\S]*\}/)?.[0]];for(let n of t)try{return JSON.parse(n??"")}catch{}let o=e.slice(0,r.api.outputPreviewMaxChars);throw new Error(`Could not parse model output: ${o}`)},rt=e=>typeof e=="string"&&/^\d+$/.test(e)?Number(e):typeof e=="number"?e:-1,st=e=>{let t=new Map;for(let{name:o,tabs:n}of e){let s=T(o),a=t.get(s);t.set(s,{name:a?.name??o,tabs:[...a?.tabs??[],...n]})}return t},pe=(e,t)=>{let o=nt(e),n=Array.isArray(o?.groups)?o.groups:[],s=new Map(t.entries()),a=f=>{let G=rt(f),se=s.get(G);return se!==void 0&&s.delete(G)?[se]:[]},i=st(n.map(f=>({name:String(f?.name??"").trim()||"Group",tabs:(Array.isArray(f?.tabs)?f.tabs:[]).flatMap(a)})).filter(f=>f.tabs.length>0));if(i.size===0)throw new Error("the model's reply contained no usable groups.");let l=i.get(T(N))?.tabs??[];i.delete(T(N));let d=[...i.values()],m=d.filter(f=>f.tabs.length>1).length,w=[];for(let f of d)f.tabs.length>1||m-- >0?w.push(f):l.push(...f.tabs);return l.push(...s.values()),l.length>0&&(c.ai.debug(`Putting ${l.length} tab(s) in "${N}".`),w.push({name:N,tabs:l})),w};var at=(e,t)=>{let o=e.tabs.filter(n=>t.tabs.includes(n)).length;return o*2>e.tabs.length&&o*2>t.tabs.length},de=(e,t)=>{let o=new Map(t.map(i=>[T(i.name),i])),n=new Set(e.map(i=>T(i.name))),s=t.filter(i=>!Y(i.name)&&!n.has(T(i.name))),a=new Map;for(let i of e){let l=o.get(T(i.name))??(Y(i.name)?void 0:s.find(d=>at(i,d)));l&&a.set(i,l)}return a};var ue=[],h=e=>{ue.push(e)},me=()=>{for(let e of ue.splice(0).reverse())try{e()}catch(t){c.init.warn("A teardown step failed; continuing.",t)}},J=()=>y.__zenTidyTabsTeardown===me,be=()=>{y.__zenTidyTabsTeardown?.(),y.__zenTidyTabsTeardown=me};var ge=(e,t)=>{let o=new Set(t),n=e.filter(a=>!o.has(a)),s=0;return()=>n.shift()??e[s++%e.length]??e[0]};var it=["detailed","compact","minimal"],lt=["filled","text"],H=e=>{try{return Services.prefs.getStringPref(e,"")}catch{return""}},F=(e,t)=>{try{Services.prefs.setStringPref(e,t)}catch(o){c.config.error(`Failed to save preference "${e}".`,o)}},fe=(e,t)=>e.find(o=>o===t)??e[0],v={apiKey:()=>H(r.prefs.apiKey),model:()=>v.customModel()||r.api.defaultModel,customModel:()=>H(r.prefs.model).trim(),labelStyle:()=>fe(lt,H(r.prefs.labelStyle)),urlMode:()=>fe(it,H(r.prefs.urlMode)),save(e){F(r.prefs.apiKey,e.apiKey),F(r.prefs.model,e.model),F(r.prefs.labelStyle,e.labelStyle),F(r.prefs.urlMode,e.urlMode)}};var ye=(e,t)=>!e||t==="minimal"?"":t==="compact"?URL.parse(e)?.hostname??"":e.replace(/[?#].*$/s,"").replace(/^([\w+.-]+:\/\/)[^/]*@/,"$1").slice(0,r.snapshot.urlMax);var ct=e=>!(e.pinned||e.hidden||e.closing||e.hasAttribute("zen-empty-tab")||e.hasAttribute("zen-glance-tab")||e.group?.hasAttribute("split-view-group")),pt=e=>{let t=y.gZenWorkspaces?.activeWorkspace,o=e.getAttribute("zen-workspace-id");return!t||!o||o===t},j=({includeGrouped:e=!0}={})=>g.tabs.filter(t=>ct(t)&&pt(t)&&(e||!t.group)),I=e=>!e.closing&&e.isConnected&&g.tabs.includes(e),he=e=>{let t=v.urlMode();return e.map((o,n)=>{let s=(o.label??"").slice(0,r.snapshot.titleMax),a=ye(o.linkedBrowser?.currentURI?.spec??"",t),i=E(o.group);return{i:n,title:s,...a&&{url:a},...i&&{group:i}}})};var ve=e=>R(e).some(I),Te=e=>{for(let t of e)try{g.ungroupTab(t)}catch(o){c.groups.warn("Failed to detach a tab from its group.",o)}},we=e=>{let t=g.tabGroupMenu;t?.activeGroup===e&&t.close(),e.remove(),g.tabContainer._invalidateCachedTabs?.()},X=e=>{let t=R(e).filter(I);return Te(t),ve(e)||we(e),t.filter(o=>o.group!==e).length},dt=(e,t,o)=>{try{z(e,t),ie(e,o)}catch(n){c.groups.debug(`Could not label the new group "${t}".`,n)}},ut=(e,t,o)=>{Te(t.filter(s=>s.group));let n=[{label:e,color:o,insertBefore:t[0]},{label:e,color:o},{label:e,color:o,isUserTriggered:!0}];for(let s of n)try{let a=g.addTabGroup(t,s);if(a)return dt(a,e,o),a}catch(a){c.groups.debug(`addTabGroup attempt failed for "${e}".`,a)}return c.groups.error(`Could not create "${e}" (${t.length} tab(s)).`),null},mt=(e,t)=>{if(t.length!==0)try{e.addTabs(t)}catch(o){c.groups.warn(`Could not add tabs to "${E(e)}".`,o)}},bt=e=>{let t=new Map;for(let{group:o}of e){let n=E(o),s=T(n);if(o&&s&&!t.has(s)){let a=R(o).filter(I);t.set(s,{name:n,tabs:a,element:o})}}return[...t.values()]},xe=e=>{if(typeof g.addTabGroup!="function")throw new Error("gBrowser.addTabGroup is unavailable in this Zen build.");let t=e.map(({name:l,tabs:d})=>({name:l,tabs:d.filter(I)})).filter(l=>l.tabs.length>0),o=bt(t.flatMap(l=>l.tabs)),n=de(t,o),s=new Set(n.values());for(let l of o)s.has(l)||(z(l.element,""),X(l.element));let a=ge(r.grouping.colors,[...s].map(l=>ae(l.element))),i={realized:0,failed:0,sorted:0};for(let l of t){let{name:d,tabs:m}=l,w=n.get(l);w&&(T(w.name)!==T(d)&&z(w.element,d),mt(w.element,m.filter(G=>G.group!==w.element)));let f=w?.element??ut(d,m,a());f?(i.realized++,i.sorted+=m.filter(G=>G.group===f).length):i.failed++}return i},Ee=()=>{let e=S()??p;for(let t of e.querySelectorAll("tab-group")){let o=t.querySelector(`.${r.ui.editingLabelClass}`);!ve(t)&&!o&&we(t)}},Ce=[],Le=()=>{for(let e of Ce)clearTimeout(e)},Me=()=>{let{emptyCheckDelayMs:e,emptyCheckIntervalMs:t,emptyCheckMaxTries:o}=r.timing;Le(),Ce=Array.from({length:o},(n,s)=>setTimeout(Ee,e+s*t))},ke=()=>{let e,t=new MutationObserver(()=>{e??=setTimeout(()=>{e=void 0,Ee()},r.timing.emptyWatcherDebounceMs)});t.observe(p.getElementById("tabbrowser-tabs")??p.documentElement,{childList:!0,subtree:!0}),h(()=>{t.disconnect(),clearTimeout(e),Le()})};var M=async(e,{isError:t=!1}={})=>{(t?c.tidy.error:c.tidy.info)(e);try{let o=g.getNotificationBox(),n=await o.appendNotification(r.ui.notificationValue,{label:`Zen Tidy Tabs: ${e}`,priority:t?o.PRIORITY_WARNING_HIGH:o.PRIORITY_INFO_LOW},[]);if(!n)return;setTimeout(()=>{try{o.removeNotification(n)}catch{}},r.timing.notifyDurationMs)}catch(o){c.tidy.debug("The notification box is unavailable.",o)}};var D=class extends Error{status;constructor(t,o){super(`OpenRouter ${t}: ${o}`),this.status=t}},Se=async(e,t)=>{let{endpoint:o,timeoutMs:n,errorBodyMaxChars:s,referer:a,title:i}=r.api,l=new AbortController,d=setTimeout(()=>l.abort(),n);try{let m=await fetch(o,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${t}`,"HTTP-Referer":a,"X-Title":i},body:JSON.stringify(e),signal:l.signal});if(!m.ok){let w=(await m.text()).slice(0,s);throw new D(m.status,w)}return await m.json()}catch(m){throw l.signal.aborted?new Error(`OpenRouter request timed out after ${n/1e3}s`):m}finally{clearTimeout(d)}},gt=e=>e instanceof D&&e.status===400&&/response_format|json/i.test(e.message),Ge=e=>{if(e.error){let a=e.error.message||JSON.stringify(e.error);throw new Error(`API error: ${a}`)}let t=e.choices?.[0],o={model:e.model,usage:e.usage,finishReason:t?.finish_reason};if(t?.finish_reason==="length")throw c.ai.error("The model response was truncated.",o),new Error("Model response was truncated before completing the JSON (hit the output token limit). Try tidying fewer tabs or use a model with a larger output budget.");let n=t?.message?.content??"",s=(Array.isArray(n)?n.map(a=>a?.text??a?.content??"").join(""):n).trim();if(!s)throw c.ai.error("The model returned an empty completion.",{...o,reasoningOnly:!!t?.message?.reasoning}),new Error("Model returned empty content. Try a concrete instruct model (e.g. openai/gpt-4o-mini) instead of a free/reasoning router.");return s},ze=async({apiKey:e,model:t,messages:o,schema:n,maxTokens:s})=>{let a={model:t,temperature:r.api.temperature,seed:r.api.seed,max_tokens:s,messages:o},i={type:"json_schema",json_schema:{name:"tidy_groups",strict:!0,schema:n}};for(let l of[i,{type:"json_object"}])try{return Ge(await Se({...a,response_format:l},e))}catch(d){if(!gt(d))throw d;c.ai.warn(`Model "${t}" rejected response_format=${l.type}; retrying with a looser contract.`)}return Ge(await Se(a,e))};var Ne={type:"object",additionalProperties:!1,required:["groups"],properties:{groups:{type:"array",items:{type:"object",additionalProperties:!1,required:["name","tabs"],properties:{name:{type:"string"},tabs:{type:"array",items:{type:"integer"}}}}}}},ft=e=>{let{minGroups:t,maxGroups:o,targetTabsPerGroup:n}=r.grouping,s=Math.ceil(e/n);return Math.min(o,Math.max(t,s))},yt=`
+- STABILITY: many tabs already have a "group" name. When a tab's current
+group still makes sense, KEEP it there and reuse that exact name — do not
+rename or reshuffle a sensible group just to change it. Prefer adding new
+tabs into a fitting existing group over inventing a parallel one.
+- REORGANIZE only with a clear reason: e.g. new tabs make a BROADER category
+sensible (an existing "Cooking" group plus new chicken-care tabs becomes
+"Chicken"), or the current split is clearly wrong. A broader, more accurate
+category is worth moving older tabs for; cosmetic churn is not.`,ht=e=>{let t=e.length,o=t-1,n=ft(t),s=e.some(a=>a.group);return`You are "Tidy", an engine that organizes a browser sidebar's open tabs
+into a small set of clean, intuitive groups — like Arc's "Tidy Tabs".
 
-(() => {
-  "use strict";
+## Input
+${t} tabs. Each object has {"i": <index 0-${o}>, "title": <string>}
+and may also include "url": <string> and "group": <string> (the name of
+the group the tab is CURRENTLY in). Treat "group" as a strong hint, not a
+command. Use whatever fields are present; the title is always the primary signal.
 
-  // ============================================================================
-  // Configuration — every tweakable value lives here.
-  // ============================================================================
-  const CONFIG = {
-    debug: false,
+The ${t} tabs are provided in the user message as a JSON array,
+one object per tab.
 
-    // Preference keys (Services.prefs / about:config).
-    prefs: {
-      apiKey: "zen-tidy-tabs.apikey",          // OpenRouter key (sk-or-v1-...)
-      model: "zen-tidy-tabs.model",            // optional model slug override
-      labelStyle: "zen-tidy-tabs.labelstyle",  // "filled" | "text"
-      urlMode: "zen-tidy-tabs.urlmode",        // "detailed" | "compact" | "minimal"
-    },
+## What a good grouping looks like
+- Group by what the user is DOING — a project, topic, game, or task —
+not merely by website. Tabs from different domains often belong
+together (a wiki page, a YouTube video, and a store page about the
+same game are one group).
+- Name an EXPANDABLE CATEGORY, not the single tab in front of you. A
+group should be something later tabs could naturally join: "Wynncraft"
+over "Gaming", "Chicken Recipes" over "Grandma's Chicken Soup". Don't
+make a group as specific as possible — as specific as is still reusable.
+- Prefer multi-tab groups. A single-tab group is fine ONLY when its name
+is a real category a later tab could join, never when it just
+re-describes that one tab.
+- Keep granularity consistent: groups of roughly comparable size.
+Avoid one giant catch-all sitting next to several singletons.
+- Merge near-duplicates (the same product, repeated searches) together.${s?yt:""}
 
-    api: {
-      endpoint: "https://openrouter.ai/api/v1/chat/completions",
-      defaultModel: "openai/gpt-4o-mini",
-      maxTokens: 2048,                 // floor; scaled up with tab count
-      maxTokensCeiling: 8192,
-      tokensPerTab: 24,                // max_tokens grows by this per tab...
-      tokensBuffer: 256,               // ...plus this fixed buffer
-      temperature: 0,                  // deterministic → repeatable clustering
-      seed: 7,                         // best-effort reproducibility; ignored by
-                                       // providers/models that don't support it
-      timeoutMs: 90000,                // abort a hung request
-      errorBodyMaxChars: 300,          // truncate HTTP error bodies in logs
-      outputPreviewMaxChars: 200,      // truncate unparseable model output in logs
-      referer: "https://github.com/PCOffline/zen-tidy-tabs", // OpenRouter attribution
-      title: "Zen Tidy Tabs",
-    },
+## Grounding (critical)
+- Use ONLY the titles and URLs given. Never invent a theme that the
+tabs do not clearly support. If no tab is about sports, there is no
+"Sports" group. Every group must be justified by its members.
 
-    ui: {
-      controlId: "zen-tidy-tabs-button",
-      styleId: "zen-tidy-tabs-style",
-      overlayId: "zen-tidy-tabs-overlay",       // SETTINGS-1: spec-locked literal
-      notificationValue: "zen-tidy-tabs-msg",   // TIDY-14: spec-locked literal
-      label: "🧹 Tidy",
-      busyLabel: "↻ Tidying…",
-      tooltip: "Tidy tabs with AI",
-      // Zen's own class on the native "Clear" control. The twin copies Clear's
-      // classes for its look, but must NOT keep this one (CONTROL-6): Zen's
-      // bookkeeping does a first-match querySelector for it, and a twin carrying
-      // it would be mistaken for Clear and steal Clear's icon/styling.
-      clearButtonClass: "zen-workspace-close-unpinned-tabs-button",
-    },
+## Avoid
+- A vague mega-group holding most tabs.
+- Many one-tab groups when those tabs share an obvious theme.
+- A one-tab group whose name just describes that tab (a recipe group
+named after one dish) instead of an expandable category.
+- Two different groups that mean the same thing.
 
-    // Tweaks applied to Zen's native group edit panel (right-click a badge).
-    // Both are flag-guarded so a future Zen change can flip them back off
-    // without touching code.
-    panel: {
-      hideSaveAndClose: true, // PANEL-3: hide the redundant "Save and close group"
-      overrideUngroup: true,  // PANEL-4: run "Ungroup tabs" ourselves (Zen's is inert)
-      ids: {
-        saveAndClose: "tabGroupEditor_saveAndCloseGroup",
-        ungroup: "tabGroupEditor_ungroupTabs",
-      },
-    },
+## Naming
+- 1-3 words, Title Case, human-readable. No emojis, no quotes.
+- Name the shared theme, not a list of the items.
+- "Other" is a LAST RESORT — only for a tab that fits no reasonable
+category, or a pile of mutually unrelated tabs. Never reach for it when
+a genuine expandable category fits. Avoid "Misc", "Various", "General",
+"Web", and "Stuff" entirely; use "Other" if you truly must.
 
-    grouping: {
-      colors: ["blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange", "gray"],
-      minTabs: 3,              // refuse to tidy fewer than this
-      minGroups: 2,            // lower bound for the model's group cap
-      maxGroups: 8,            // upper bound for the model's group cap
-      targetTabsPerGroup: 3,   // group cap scales as ceil(tabCount / this)
-    },
+## Hard constraints (must all hold)
+1. Produce between 1 and ${n} groups (1 is fine if every tab shares one theme).
+2. Every index 0-${o} appears in EXACTLY ONE group.
+ Never skip an index, never repeat one, never invent one out of range.
+3. Output ONLY a single JSON object matching the schema — no prose,
+ no markdown, no code fences.
 
-    snapshot: {
-      titleMax: 160,  // truncate long titles before sending to the model
-      urlMax: 120,    // truncate long URLs too
-    },
+## Output schema
+{"groups":[{"name":"<Title Case label>","tabs":[<indices>]}]}
 
-    // Timing constants in ms (counts where noted) for debounces, polling, retries.
-    timing: {
-      emptyCheckDelayMs: 80,         // delay before the first empty-group sweep
-      emptyCheckIntervalMs: 150,     // interval between empty-group sweeps
-      emptyCheckMaxTries: 6,         // number of empty-group sweeps per schedule
-      emptyWatcherDebounceMs: 500,   // debounce for the drag-driven empty watcher
-      notifyDurationMs: 6000,        // how long a notification stays up
-      mountRetryMs: 250,             // interval between mount attempts
-      mountMaxAttempts: 40,          // give up mounting after this many attempts
-    },
-  };
+## Examples
+Input: [{"i":0,"title":"Horses - Wynncraft Wiki","url":"wiki.wynncraft.com/horses"},{"i":1,"title":"Wynncraft Market","url":"trade.wynncraft.com"},{"i":2,"title":"Best Beef Chili Recipe","url":"allrecipes.com/chili"},{"i":3,"title":"Van Gogh Mouse Pad - AliExpress","url":"aliexpress.com/x"},{"i":4,"title":"Monet Mouse Pad - AliExpress","url":"aliexpress.com/y"}]
+Output: {"groups":[{"name":"Wynncraft","tabs":[0,1]},{"name":"Mouse Pad Shopping","tabs":[3,4]},{"name":"Recipes","tabs":[2]}]}
 
-  // ============================================================================
-  // Logging — one scoped logger per stage. Every line is tagged
-  // "[Zen Tidy Tabs] [<stage>]"; .debug output is silenced unless CONFIG.debug.
-  // ============================================================================
-  const PREFIX = "[Zen Tidy Tabs]";
-  const makeLogger = (stage) => {
-    const tag = `${PREFIX} [${stage}]`;
-    return {
-      info: (...args) => console.info(tag, ...args),
-      warn: (...args) => console.warn(tag, ...args),
-      error: (...args) => console.error(tag, ...args),
-      debug: (...args) => { if (CONFIG.debug) console.debug(tag, ...args); },
-    };
-  };
-  const Log = {
-    init: makeLogger("Initialization"),
-    config: makeLogger("Config"),
-    dom: makeLogger("DOM"),
-    styles: makeLogger("Styles"),
-    ai: makeLogger("AI"),
-    groups: makeLogger("Groups"),
-    tidy: makeLogger("Tidy"),
-    user: makeLogger("User Interaction"),
-    diagnose: makeLogger("Diagnostics"),
-  };
+Input (all one theme): [{"i":0,"title":"React useEffect docs","url":"react.dev"},{"i":1,"title":"React Router tutorial","url":"reactrouter.com"},{"i":2,"title":"Why my React app re-renders","url":"stackoverflow.com"}]
+Output: {"groups":[{"name":"React","tabs":[0,1,2]}]}
 
-  // ============================================================================
-  // Environment — resolve the chrome window that owns gBrowser. Prefer the
-  // script's own `window`; fall back to the most-recent browser window (e.g.
-  // when pasted into the Browser Console, where `window` lacks gBrowser).
-  // ============================================================================
-  const env = (() => {
-    let browserWindow = typeof window !== "undefined" ? window : null;
-    if (!browserWindow?.gBrowser) {
-      try {
-        const mostRecent = Services.wm.getMostRecentWindow("navigator:browser");
-        if (mostRecent?.gBrowser) browserWindow = mostRecent;
-      } catch (e) {
-        Log.init.error("Could not resolve a browser window via Services.wm; gBrowser is unavailable.", e);
-      }
-    }
-    return browserWindow?.gBrowser
-      ? { win: browserWindow, doc: browserWindow.document, gBrowser: browserWindow.gBrowser }
-      : null;
-  })();
+Input (one solid theme + unrelated odds and ends): [{"i":0,"title":"Rust ownership - The Rust Book"},{"i":1,"title":"Tokio async tutorial"},{"i":2,"title":"Why won't my future compile - stackoverflow"},{"i":3,"title":"DMV appointment booking"},{"i":4,"title":"Local weather - today"}]
+Output: {"groups":[{"name":"Rust","tabs":[0,1,2]},{"name":"Other","tabs":[3,4]}]}
 
-  if (!env) {
-    Log.init.error(
-      "Startup aborted: no window with gBrowser was found. Run this in the " +
-      "Browser Console (Ctrl+Shift+J) with devtools.chrome.enabled = true — " +
-      "the page web console (F12) cannot access the browser chrome."
-    );
-    return;
+Now output only the JSON object.`},Ie=e=>[{role:"system",content:ht(e)},{role:"user",content:`<tabs>
+${JSON.stringify(e)}
+</tabs>`}];var U,V=!1,Ae=!1,$=()=>p.getElementById(r.ui.controlId),$e=e=>{let t=V?r.ui.busyLabel:r.ui.label;e.textContent=t,e.setAttribute("label",t),e.style.pointerEvents=V?"none":""},Pe=e=>{let t=p.createElement(e?.tagName??"span");t.id=r.ui.controlId,$e(t),t.setAttribute("tooltiptext",r.ui.tooltip),t.title=r.ui.tooltip,e?(t.className=e.className,t.classList.remove(r.ui.clearButtonClass),t.dataset.twin="1"):t.className="zen-tidy-tabs-fallback";let o=(n,s)=>t.addEventListener(n,a=>{a.preventDefault(),a.stopPropagation(),s()});return o("click",()=>U?.onTidy()),o("command",()=>U?.onTidy()),o("contextmenu",()=>U?.onSettings()),t},vt=()=>{let e=$();return e?.dataset.twin==="1"&&e.nextElementSibling!==null&&_(e.nextElementSibling)&&(W()?.contains(e)??!1)},Oe=()=>{if(vt())return!0;let e=Z();return e?($()?.remove(),e.before(Pe(e)),c.dom.info(`Tidy control mounted beside ${L(e)}.`),!0):!1},Tt=()=>{let e=S(),t=$();if(t&&(!e||e.contains(t)))return!0;t?.remove();let o=e&&B(e);return o?.before(Pe(null)),!!o},wt=()=>{let e=y.gZenWorkspaces;if(Ae||typeof e?.addChangeListeners!="function")return;let t=()=>{A()};e.addChangeListeners(t,{once:!1}),h(()=>e.removeChangeListeners(t)),Ae=!0},A=()=>(wt(),Oe()||Tt()),Re=e=>{U=e,h(()=>$()?.remove());let t=()=>{Oe()},o=p.documentElement;if(o.addEventListener("mouseover",t,!0),h(()=>o.removeEventListener("mouseover",t,!0)),A())return;let{mountRetryMs:n,mountMaxAttempts:s}=r.timing,a=0,i=setInterval(()=>{let l=A();(l||++a>=s)&&clearInterval(i),!l&&a>=s&&c.dom.warn("Tidy control not placed yet; it will appear when you hover the tab separator.")},n);h(()=>clearInterval(i))},Q=e=>{V=e;let t=$();t&&$e(t)};var ee=!1,xt=e=>{let{maxTokens:t,maxTokensCeiling:o,tokensPerTab:n,tokensBuffer:s}=r.api,a=e*n+s;return Math.min(o,Math.max(t,a))},Et=async(e,t)=>{let o=v.model();c.tidy.info(`Tidying ${e.length} tab(s) with "${o}".`);let n=await ze({apiKey:t,model:o,messages:Ie(he(e)),schema:Ne,maxTokens:xt(e.length)});if(!J())throw new Error("the script was reloaded during the run.");let s=pe(n,e);c.tidy.info("Grouping plan:",s.map(d=>`${d.name}(${d.tabs.length})`).join(", "));let{realized:a,failed:i,sorted:l}=xe(s);if(Me(),a===0)throw new Error(i>0?"no groups could be created.":"the tabs were closed or left this workspace during the run.");i>0?M(`Tidied into ${a} groups; ${i} could not be created.`,{isError:!0}):M(`Sorted ${l} tabs into ${a} groups.`)},te=async()=>{if(ee){c.tidy.debug("Ignoring activation: a tidy run is already in progress.");return}let e=v.apiKey();if(!e){M(`Set your key in about:config → ${r.prefs.apiKey}`,{isError:!0});return}let{minTabs:t}=r.grouping,o=j();if(o.length<t){M(`Need at least ${t} tabs to tidy.`,{isError:!0});return}ee=!0,Q(!0);try{await Et(o,e)}catch(n){c.tidy.error("Tidy run failed.",n);let s=n instanceof Error?n.message:String(n);M(`Tidy failed: ${s}`,{isError:!0})}finally{ee=!1,J()&&Q(!1)}};var Be=!1,Ct=e=>{let{panel:t}=e;if(!t||Be)return;let o=n=>{let s=n.target?.id===r.panel.ids.ungroup,a=e.activeGroup;if(s&&(n.preventDefault(),n.stopPropagation(),a)){let i=E(a),l=X(a);c.user.info(`Ungrouped ${l} tab(s) from "${i}".`),e.close()}};t.addEventListener("command",o,!0),h(()=>t.removeEventListener("command",o,!0)),Be=!0},_e=e=>{let t=g.tabGroupMenu;if(!t){c.user.error("This Zen build has no native group edit panel.");return}if(t.openEditModal(e),r.panel.hideSaveAndClose){let o=p.getElementById(r.panel.ids.saveAndClose);o&&(o.hidden=!0)}r.panel.overrideUngroup&&Ct(t)};var Ze="http://www.w3.org/1999/xhtml",De=`.${r.ui.inlineInputClass}`,Ue=".tab-group-label",We=["font-family","font-size","font-weight","font-style","letter-spacing"],Lt=[...We,"line-height","color","background-color","background-image","padding-top","padding-right","padding-bottom","padding-left","border-radius","height","text-align","text-shadow"],Mt=2,kt=8,k,He=(e,t,o)=>{for(let n of o)t.style.setProperty(n,e.getPropertyValue(n))},St=(e,t)=>{let o=p.createElementNS(Ze,"input");o.className=r.ui.inlineInputClass,o.value=t,o.setAttribute("aria-label","Rename group");let n=p.createElementNS(Ze,"span");n.style.cssText="position: absolute; visibility: hidden; white-space: pre; pointer-events: none;";let s=getComputedStyle(e);return He(s,o,Lt),He(s,n,We),o.style.boxSizing="content-box",o.style.flex="0 0 auto",{input:o,measure:n,fit:()=>{n.textContent=o.value;let i=Math.ceil(n.getBoundingClientRect().width)+Mt;o.style.width=`${Math.max(i,kt)}px`}}},Gt=(e,t,o)=>{if(!(!o||o===t))try{z(e,o),c.user.info(`Renamed group "${t}" to "${o}".`)}catch(n){c.user.error(`Failed to rename group "${t}" to "${o}".`,n)}},zt=(e,t)=>{if(k?.label===t){k.input.focus();return}k?.finish("discard");let o=E(e),{input:n,measure:s,fit:a}=St(t,o),i=p.documentElement,l=m=>{m.target!==n&&d("save")},d=m=>{k?.input===n&&(k=void 0,p.removeEventListener("mousedown",l,!0),s.remove(),n.remove(),i.classList.remove(r.ui.editingRootClass),t.style.removeProperty("display"),t.classList.remove(r.ui.editingLabelClass),m==="save"&&Gt(e,o,n.value.trim()))};n.addEventListener("input",a),n.addEventListener("blur",()=>d("save")),n.addEventListener("keydown",m=>{m.stopPropagation(),(m.key==="Enter"||m.key==="Escape")&&(m.preventDefault(),d(m.key==="Enter"?"save":"discard"))}),p.addEventListener("mousedown",l,!0),i.classList.add(r.ui.editingRootClass),t.classList.add(r.ui.editingLabelClass),t.style.display="none",t.before(s,n),a(),k={label:t,input:n,finish:d},n.focus(),n.select()},Ke=e=>e.closest("tab-group"),Fe=e=>{let t=e.target;if(e.button!==0)return;if(t.closest(De)){e.stopPropagation();return}let o=t.closest(Ue),n=o&&Ke(o);n&&(e.preventDefault(),e.stopPropagation(),zt(n,o))},je=e=>{let t=e.target.closest(`${Ue}, ${De}`),o=t&&Ke(t);o&&(e.preventDefault(),e.stopPropagation(),k?.finish("discard"),setTimeout(()=>_e(o),0))},qe=()=>{p.addEventListener("click",Fe,!0),p.addEventListener("contextmenu",je,!0),h(()=>{p.removeEventListener("click",Fe,!0),p.removeEventListener("contextmenu",je,!0),k?.finish("discard")})};var u={el(e,t,o=""){let n=p.createElement(e);return n.className=t,n.textContent=o,n},field(e,t){let o=u.el("div","zen-tidy-tabs-field");return o.append(u.el("label","zen-tidy-tabs-label",e),t),o},input(e,{type:t="text",placeholder:o=""}={}){let n=u.el("input","zen-tidy-tabs-input");return n.type=t,n.value=e,n.placeholder=o,n},button(e,t,o){let n=u.el("button",`zen-tidy-tabs-btn ${t}`,e);return n.addEventListener("click",o),n},segmented(e,t,o){let n=t,s=u.el("div","zen-tidy-tabs-segment"),a=e.map(([l,d])=>{let m=u.el("button","zen-tidy-tabs-seg",d);return m.addEventListener("click",()=>{i(l),o?.(l)}),{value:l,button:m}}),i=l=>{n=l;for(let d of a)d.button.classList.toggle("active",d.value===l)};return i(t),s.append(...a.map(({button:l})=>l)),{el:s,value:()=>n}}};var Nt="button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",oe,It=(e,t)=>{let o=[...t.querySelectorAll(Nt)].filter(i=>!i.disabled&&i.offsetParent!==null),n=p.activeElement,s=e.shiftKey&&(n===o[0]||!t.contains(n)),a=!e.shiftKey&&n===o.at(-1);(s||a)&&(e.preventDefault(),o.at(s?-1:0)?.focus())},C=()=>{oe?.()},Ye=e=>{C();let t=u.el("div","zen-tidy-tabs-overlay");t.id=r.ui.overlayId;let o=u.el("div","zen-tidy-tabs-modal");o.setAttribute("role","dialog"),o.setAttribute("aria-modal","true"),o.setAttribute("aria-label",e);let n=u.el("div","zen-tidy-tabs-modal-header"),s=u.el("button","zen-tidy-tabs-modal-close","✕");s.setAttribute("aria-label","Close"),s.addEventListener("click",C),n.append(u.el("div","zen-tidy-tabs-modal-title",e),s);let a=u.el("div","zen-tidy-tabs-modal-body"),i=u.el("div","zen-tidy-tabs-modal-footer");o.append(n,a,i),t.append(o),t.addEventListener("mousedown",d=>{d.target===t&&C()});let l=d=>{d.key==="Escape"?C():d.key==="Tab"&&It(d,o)};return p.addEventListener("keydown",l,!0),oe=()=>{oe=void 0,p.removeEventListener("keydown",l,!0),t.remove()},p.documentElement.append(t),requestAnimationFrame(()=>t.classList.add("open")),{body:a,footer:i}};h(C);var b={bg:"var(--zen-main-browser-background, #1f1e25)",elevated:"var(--zen-colors-tertiary, #2a2833)",border:"var(--zen-colors-border, #3a3845)",text:"var(--zen-primary-color, #ECECEC)",muted:"#9b99a6",accent:"var(--zen-primary-color, #6c5ce7)"},At=`
+  #${r.ui.controlId} {
+    cursor: pointer;
+    color: inherit !important;
+    font: inherit !important;
+    background: none !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  #${r.ui.controlId}::before { content: none !important; }
+  #${r.ui.controlId}.zen-tidy-tabs-fallback {
+    display: block !important;
+    visibility: visible !important;
+    box-sizing: border-box;
+    width: calc(100% - 12px);
+    margin: 2px 6px;
+    padding: 2px 6px;
+    text-align: right;
+    font-size: 12px;
+    color: ${b.accent} !important;
+    opacity: 0;
+    transition: opacity .12s ease;
+  }
+  .zen-workspace-tabs-section:hover #${r.ui.controlId}.zen-tidy-tabs-fallback { opacity: .85; }
+  #${r.ui.controlId}.zen-tidy-tabs-fallback:hover { opacity: 1; }
+
+  .zen-tidy-tabs-overlay {
+    position: fixed; inset: 0; z-index: 2147483647;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0,0,0,.45);
+    -moz-window-dragging: no-drag;
+    opacity: 0; transition: opacity .14s ease;
+  }
+  .zen-tidy-tabs-overlay.open { opacity: 1; }
+  .zen-tidy-tabs-modal {
+    width: 340px; max-width: calc(100vw - 32px);
+    background: ${b.bg};
+    color: ${b.text};
+    border: 1px solid ${b.border};
+    border-radius: 14px;
+    box-shadow: 0 18px 48px rgba(0,0,0,.5);
+    font: menu;
+    overflow: hidden;
+    transform: translateY(6px) scale(.985);
+    transition: transform .14s ease;
+  }
+  .zen-tidy-tabs-overlay.open .zen-tidy-tabs-modal { transform: none; }
+  .zen-tidy-tabs-modal-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 16px 10px;
+  }
+  .zen-tidy-tabs-modal-title { font-size: 14px; font-weight: 600; }
+  .zen-tidy-tabs-modal-close {
+    all: unset; cursor: pointer; color: ${b.muted};
+    width: 22px; height: 22px; border-radius: 6px; text-align: center;
+  }
+  .zen-tidy-tabs-modal-close:hover { background: ${b.elevated}; color: ${b.text}; }
+  .zen-tidy-tabs-modal-body { padding: 4px 16px 8px; display: flex; flex-direction: column; gap: 14px; }
+  .zen-tidy-tabs-modal-footer {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 16px 16px;
+  }
+  .zen-tidy-tabs-spacer { flex: 1; }
+
+  .zen-tidy-tabs-field { display: flex; flex-direction: column; gap: 6px; }
+  .zen-tidy-tabs-label { font-size: 11px; color: ${b.muted}; font-weight: 600; }
+  .zen-tidy-tabs-input {
+    all: unset; box-sizing: border-box; width: 100%;
+    padding: 8px 10px; font-size: 13px;
+    color: ${b.text};
+    background: ${b.elevated};
+    border: 1px solid ${b.border}; border-radius: 9px;
+  }
+  .zen-tidy-tabs-input:focus {
+    border-color: ${b.accent};
   }
 
-  const { win, doc, gBrowser } = env;
-
-  // ============================================================================
-  // Native <tab-group> helpers — one place for reading and writing a group's
-  // name, color and tabs. The label may live on a property or an attribute, and
-  // the tabs may live on `.tabs` or only be queryable.
-  // ============================================================================
-  const TAB_SELECTOR = "tab, .tabbrowser-tab";
-  const normalizeName = (name) => (name || "").trim().toLowerCase();
-  const getGroupName = (el) => (el?.label || el?.getAttribute?.("label") || "").trim();
-  const getGroupColor = (el) => el?.color || el?.getAttribute?.("color") || "";
-  const getGroupTabs = (el) => el.tabs || el.querySelectorAll(TAB_SELECTOR);
-  const setGroupName = (el, name) => { el.label = name; el.setAttribute("label", name); };
-  const setGroupColor = (el, color) => { el.color = color; el.setAttribute("color", color); };
-
-  // ============================================================================
-  // DOM access — every selector strategy is isolated here, so there is exactly
-  // one place to update when Zen changes its internals.
-  // ============================================================================
-  const dom = {
-    // The active workspace element. Zen keeps one <zen-workspace> per workspace
-    // in the DOM (only one is [active]); the native Clear control lives inside
-    // it, so scope lookups here to avoid matching another workspace's controls.
-    activeWorkspaceEl() {
-      return (
-        win.gZenWorkspaces?.activeWorkspaceElement ||
-        doc.querySelector("zen-workspace[active]") ||
-        gBrowser.selectedTab?.closest?.("zen-workspace") ||
-        doc.querySelector("zen-workspace")
-      );
-    },
-
-    // The active workspace's tab section. Zen keeps one section per workspace in
-    // the DOM; the selected tab lives in the active one, so climb from it.
-    activeSection() {
-      return (
-        gBrowser.selectedTab?.closest?.(".zen-workspace-tabs-section") ||
-        doc.querySelector(".zen-workspace-tabs-section[active]") ||
-        doc.querySelector(".zen-workspace-tabs-section")
-      );
-    },
-
-    // Zen's native "Clear" control. It has no stable id/class and may render its
-    // text via a `label` attribute or a CSS pseudo-element, so check all three.
-    // Scope to the ACTIVE workspace first: Zen keeps a Clear control per
-    // workspace, and a document-wide first match would always return the first
-    // workspace's Clear, mounting the twin in a workspace the user can't see
-    // (CONTROL-7).
-    clearControl() {
-      const scopes = [dom.activeWorkspaceEl(), dom.activeSection(), doc].filter(Boolean);
-      const seen = new Set();
-      const selector = "toolbarbutton, button, label, span, hbox, vbox, toolbaritem, [label], [tooltiptext]";
-
-      for (const scope of scopes) {
-        for (const el of scope.querySelectorAll(selector)) {
-          if (seen.has(el)) continue;
-          seen.add(el);
-
-          if ((el.getAttribute?.("label") || "").trim().toLowerCase() === "clear") return el;
-          if ((el.textContent || "").trim().toLowerCase() === "clear") return el;
-
-          if (!el.children.length) {
-            try {
-              for (const pseudo of ["::before", "::after"]) {
-                if (/clear/i.test(win.getComputedStyle(el, pseudo).content || "")) return el;
-              }
-            } catch { /* detached node */ }
-          }
-        }
-      }
-      return null;
-    },
-
-    // First normal (non-pinned, non-essential) tab or group in a section. Used
-    // as a fallback mount anchor when there's no Clear control to sit beside.
-    firstNormalNode(section) {
-      for (const el of section.querySelectorAll("tab-group, tab, .tabbrowser-tab")) {
-        if (dom.isGroupEl(el)) return el;
-        if (!(el.pinned || el.hasAttribute?.("zen-essential"))) return el;
-      }
-      return null;
-    },
-
-    isGroupEl(el) {
-      return (el?.tagName || "").toLowerCase() === "tab-group" || el?.classList?.contains?.("tab-group");
-    },
-
-    describe(el) {
-      if (!el) return "null";
-      return (el.tagName || "?").toLowerCase() +
-        (el.id ? "#" + el.id : "") +
-        (el.className ? "." + String(el.className).trim().split(/\s+/)[0] : "");
-    },
-  };
-
-  // ============================================================================
-  // Preferences
-  // ============================================================================
-  const prefs = {
-    get(name, fallback = "") {
-      try { return Services.prefs.getStringPref(name, fallback); } catch { return fallback; }
-    },
-    set(name, value) {
-      try {
-        Services.prefs.setStringPref(name, value ?? "");
-        Log.config.debug(`Saved preference "${name}".`);
-      } catch (e) {
-        Log.config.error(`Failed to save preference "${name}".`, e);
-      }
-    },
-    apiKey() { return prefs.get(CONFIG.prefs.apiKey); },
-    model() { return prefs.get(CONFIG.prefs.model, CONFIG.api.defaultModel); },
-    labelStyle() { return prefs.get(CONFIG.prefs.labelStyle, "filled"); },
-    urlMode() {
-      const mode = prefs.get(CONFIG.prefs.urlMode, "detailed");
-      return ["detailed", "compact", "minimal"].includes(mode) ? mode : "detailed";
-    },
-  };
-
-  // ============================================================================
-  // Tabs
-  // ============================================================================
-  const tabs = {
-    // Eligible tabs in the active workspace. includeGrouped=false → ungrouped
-    // only (status readouts); true → every eligible tab, so a re-tidy can move
-    // tabs between groups.
-    collect(includeGrouped) {
-      const workspaceId = win.gZenWorkspaces?.activeWorkspace ?? null;
-      return gBrowser.tabs.filter((tab) => {
-        if (tab.pinned || tab.hidden || tab.closing) return false;
-        if (!includeGrouped && tab.group) return false;
-        if (tab.hasAttribute("zen-empty-tab") || tab.hasAttribute("zen-glance-tab")) return false;
-        const tabWorkspace = tab.getAttribute("zen-workspace-id");
-        if (workspaceId && tabWorkspace && tabWorkspace !== workspaceId) return false;
-        return true;
-      });
-    },
-
-    // A tab is usable only if it wasn't closed during the async API call.
-    isAlive(tab) {
-      return tab && !tab.closing && tab.isConnected && gBrowser.tabs.includes(tab);
-    },
-
-    title(tab) { return (tab.label || "").slice(0, CONFIG.snapshot.titleMax); },
-
-    // The URL string sent for a tab, per the user's privacy preference. Query
-    // and hash are always stripped:
-    //   detailed → domain + path (default)   compact → hostname   minimal → none
-    formatUrl(spec, mode) {
-      if (!spec || mode === "minimal") return "";
-      if (mode === "compact") {
-        try { return new win.URL(spec).hostname; } catch { return ""; }
-      }
-      return spec.split("?")[0].split("#")[0].slice(0, CONFIG.snapshot.urlMax);
-    },
-
-    // Compact [{i, title, url?, group?}] list for the model. `group` is included
-    // only for already-grouped tabs, so a re-tidy can keep stable groupings.
-    snapshot(list) {
-      const mode = prefs.urlMode();
-      return list.map((tab, i) => {
-        const entry = { i, title: tabs.title(tab) };
-        const url = tabs.formatUrl(tab.linkedBrowser?.currentURI?.spec || "", mode);
-        if (url) entry.url = url;
-        const group = getGroupName(tab.group);
-        if (group) entry.group = group;
-        return entry;
-      });
-    },
-  };
-
-  // ============================================================================
-  // AI categorization
-  // ============================================================================
-  const ai = {
-    // The system prompt encodes what a good grouping is, a naming rubric, hard
-    // constraints, an output contract, and worked examples — so even small,
-    // cheap models produce consistent, clean JSON. The per-run tab snapshot is
-    // sent separately as the user message (TIDY-18).
-    buildPrompt(snapshot) {
-      const tabCount = snapshot.length;
-      const lastIndex = tabCount - 1;
-      const maxGroups = Math.min(
-        CONFIG.grouping.maxGroups,
-        Math.max(CONFIG.grouping.minGroups, Math.ceil(tabCount / CONFIG.grouping.targetTabsPerGroup))
-      );
-      const hasGroups = snapshot.some((tab) => tab.group);
-      return [
-        `You are "Tidy", an engine that organizes a browser sidebar's open tabs`,
-        `into a small set of clean, intuitive groups — like Arc's "Tidy Tabs".`,
-        ``,
-        `## Input`,
-        `${tabCount} tabs. Each object has {"i": <index 0-${lastIndex}>, "title": <string>}`,
-        `and may also include "url": <string> and "group": <string> (the name of`,
-        `the group the tab is CURRENTLY in). Treat "group" as a strong hint, not a`,
-        `command. Use whatever fields are present; the title is always the primary signal.`,
-        ``,
-        `The ${tabCount} tabs are provided in the user message as a JSON array,`,
-        `one object per tab.`,
-        ``,
-        `## What a good grouping looks like`,
-        `- Group by what the user is DOING — a project, topic, game, or task —`,
-        `  not merely by website. Tabs from different domains often belong`,
-        `  together (a wiki page, a YouTube video, and a store page about the`,
-        `  same game are one group).`,
-        `- Name an EXPANDABLE CATEGORY, not the single tab in front of you. A`,
-        `  group should be something later tabs could naturally join: "Wynncraft"`,
-        `  over "Gaming", "Chicken Recipes" over "Grandma's Chicken Soup". Don't`,
-        `  make a group as specific as possible — as specific as is still reusable.`,
-        `- Prefer multi-tab groups. A single-tab group is fine ONLY when its name`,
-        `  is a real category a later tab could join, never when it just`,
-        `  re-describes that one tab.`,
-        `- Keep granularity consistent: groups of roughly comparable size.`,
-        `  Avoid one giant catch-all sitting next to several singletons.`,
-        `- Merge near-duplicates (the same product, repeated searches) together.`,
-        hasGroups
-          ? `- STABILITY: many tabs already have a "group" name. When a tab's current\n  group still makes sense, KEEP it there and reuse that exact name — do not\n  rename or reshuffle a sensible group just to change it. Prefer adding new\n  tabs into a fitting existing group over inventing a parallel one.\n- REORGANIZE only with a clear reason: e.g. new tabs make a BROADER category\n  sensible (an existing "Cooking" group plus new chicken-care tabs becomes\n  "Chicken"), or the current split is clearly wrong. A broader, more accurate\n  category is worth moving older tabs for; cosmetic churn is not.`
-          : ``,
-        ``,
-        `## Grounding (critical)`,
-        `- Use ONLY the titles and URLs given. Never invent a theme that the`,
-        `  tabs do not clearly support. If no tab is about sports, there is no`,
-        `  "Sports" group. Every group must be justified by its members.`,
-        ``,
-        `## Avoid`,
-        `- A vague mega-group holding most tabs.`,
-        `- Many one-tab groups when those tabs share an obvious theme.`,
-        `- A one-tab group whose name just describes that tab (a recipe group`,
-        `  named after one dish) instead of an expandable category.`,
-        `- Two different groups that mean the same thing.`,
-        ``,
-        `## Naming`,
-        `- 1-3 words, Title Case, human-readable. No emojis, no quotes.`,
-        `- Name the shared theme, not a list of the items.`,
-        `- "Other" is a LAST RESORT — only for a tab that fits no reasonable`,
-        `  category, or a pile of mutually unrelated tabs. Never reach for it when`,
-        `  a genuine expandable category fits. Avoid "Misc", "Various", "General",`,
-        `  "Web", and "Stuff" entirely; use "Other" if you truly must.`,
-        ``,
-        `## Hard constraints (must all hold)`,
-        `1. Produce between 1 and ${maxGroups} groups (1 is fine if every tab shares one theme).`,
-        `2. Every index 0-${lastIndex} appears in EXACTLY ONE group.`,
-        `   Never skip an index, never repeat one, never invent one out of range.`,
-        `3. Output ONLY a single JSON object matching the schema — no prose,`,
-        `   no markdown, no code fences.`,
-        ``,
-        `## Output schema`,
-        `{"groups":[{"name":"<Title Case label>","tabs":[<indices>]}]}`,
-        ``,
-        `## Examples`,
-        `Input: [{"i":0,"title":"Horses - Wynncraft Wiki","url":"wiki.wynncraft.com/horses"},{"i":1,"title":"Wynncraft Market","url":"trade.wynncraft.com"},{"i":2,"title":"Best Beef Chili Recipe","url":"allrecipes.com/chili"},{"i":3,"title":"Van Gogh Mouse Pad - AliExpress","url":"aliexpress.com/x"},{"i":4,"title":"Monet Mouse Pad - AliExpress","url":"aliexpress.com/y"}]`,
-        `Output: {"groups":[{"name":"Wynncraft","tabs":[0,1]},{"name":"Mouse Pad Shopping","tabs":[3,4]},{"name":"Recipes","tabs":[2]}]}`,
-        ``,
-        `Input (all one theme): [{"i":0,"title":"React useEffect docs","url":"react.dev"},{"i":1,"title":"React Router tutorial","url":"reactrouter.com"},{"i":2,"title":"Why my React app re-renders","url":"stackoverflow.com"}]`,
-        `Output: {"groups":[{"name":"React","tabs":[0,1,2]}]}`,
-        ``,
-        `Input (one solid theme + unrelated odds and ends): [{"i":0,"title":"Rust ownership - The Rust Book"},{"i":1,"title":"Tokio async tutorial"},{"i":2,"title":"Why won't my future compile - stackoverflow"},{"i":3,"title":"DMV appointment booking"},{"i":4,"title":"Local weather - today"}]`,
-        `Output: {"groups":[{"name":"Rust","tabs":[0,1,2]},{"name":"Other","tabs":[3,4]}]}`,
-        ``,
-        `Now output only the JSON object.`,
-      ].filter((line) => line !== "").join("\n");
-    },
-
-    // The per-run tab snapshot, sent as the user message wrapped in <tabs> tags
-    // (the only variable input — TIDY-18).
-    buildUserContent(snapshot) {
-      return `<tabs>\n${JSON.stringify(snapshot)}\n</tabs>`;
-    },
-
-    // JSON Schema for Structured Outputs: a groups array of {name, tabs:[int]}.
-    // Index hygiene (coverage, dedup, single-tab budget) stays in parseGroups;
-    // this only pins the output shape (TIDY-16).
-    responseSchema() {
-      return {
-        type: "object",
-        additionalProperties: false,
-        required: ["groups"],
-        properties: {
-          groups: {
-            type: "array",
-            items: {
-              type: "object",
-              additionalProperties: false,
-              required: ["name", "tabs"],
-              properties: {
-                name: { type: "string" },
-                tabs: { type: "array", items: { type: "integer" } },
-              },
-            },
-          },
-        },
-      };
-    },
-
-    async request(snapshot, apiKey, model) {
-      const maxTokens = Math.min(
-        CONFIG.api.maxTokensCeiling,
-        Math.max(CONFIG.api.maxTokens, snapshot.length * CONFIG.api.tokensPerTab + CONFIG.api.tokensBuffer)
-      );
-      const base = {
-        model,
-        temperature: CONFIG.api.temperature,
-        seed: CONFIG.api.seed,
-        max_tokens: maxTokens,
-        messages: [
-          { role: "system", content: ai.buildPrompt(snapshot) },
-          { role: "user", content: ai.buildUserContent(snapshot) },
-        ],
-      };
-
-      // Prefer schema-enforced Structured Outputs; degrade gracefully for
-      // providers/models that reject it: json_schema → json_object → none.
-      const formats = [
-        { type: "json_schema", json_schema: { name: "tidy_groups", strict: true, schema: ai.responseSchema() } },
-        { type: "json_object" },
-        null,
-      ];
-      let lastError;
-      for (let i = 0; i < formats.length; i++) {
-        const body = formats[i] ? { ...base, response_format: formats[i] } : { ...base };
-        try {
-          return await ai.post(body, apiKey);
-        } catch (e) {
-          const rejectsFormat = e?.status === 400 && /response_format|json[_ ]?schema|json/i.test(e.message || "");
-          if (rejectsFormat && i < formats.length - 1) {
-            const next = formats[i + 1];
-            Log.ai.warn(`Model "${model}" rejected response_format=${formats[i].type} (HTTP 400); retrying with ${next ? next.type : "no response_format"}.`);
-            lastError = e;
-            continue;
-          }
-          throw e;
-        }
-      }
-      throw lastError;
-    },
-
-    // POST to OpenRouter with a hard timeout so a hung request can never lock
-    // the Tidy button indefinitely.
-    async post(body, apiKey) {
-      Log.ai.debug(`Requesting completion from OpenRouter (model: ${body.model}, max_tokens: ${body.max_tokens}, timeout: ${CONFIG.api.timeoutMs}ms).`);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), CONFIG.api.timeoutMs);
-
-      let response;
-      try {
-        response = await fetch(CONFIG.api.endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + apiKey,
-            "HTTP-Referer": CONFIG.api.referer,
-            "X-Title": CONFIG.api.title,
-          },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
-      } catch (e) {
-        if (e?.name === "AbortError") {
-          Log.ai.error(`OpenRouter request aborted after exceeding the ${CONFIG.api.timeoutMs / 1000}s timeout (model: ${body.model}).`);
-          throw new Error(`OpenRouter request timed out after ${CONFIG.api.timeoutMs / 1000}s`);
-        }
-        Log.ai.error(`Network error while contacting OpenRouter (endpoint: ${CONFIG.api.endpoint}).`, e);
-        throw e;
-      } finally {
-        clearTimeout(timer);
-      }
-
-      Log.ai.debug(`OpenRouter responded with HTTP ${response.status}${response.statusText ? " " + response.statusText : ""}.`);
-      if (!response.ok) {
-        const detail = (await response.text()).slice(0, CONFIG.api.errorBodyMaxChars);
-        Log.ai.error(`OpenRouter request failed with HTTP ${response.status}. Response body (truncated): ${detail}`);
-        const error = new Error(`OpenRouter ${response.status}: ${detail}`);
-        error.status = response.status;
-        throw error;
-      }
-      return response.json();
-    },
-
-    // Pull the assistant text out of an OpenRouter/OpenAI response, tolerating
-    // array-style content and reasoning-only replies.
-    extractText(data) {
-      if (data.error) {
-        const detail = data.error.message || JSON.stringify(data.error);
-        Log.ai.error("OpenRouter returned an error payload:", detail);
-        throw new Error("API error: " + detail);
-      }
-
-      // A reply cut off by the output token limit leaves partial, unparseable
-      // JSON; fail with a clear, actionable message instead of a generic parse
-      // error (TIDY-17).
-      if (data.choices?.[0]?.finish_reason === "length") {
-        Log.ai.error(
-          "Model response was truncated (finish_reason: length).",
-          "model:", data.model,
-          "| usage:", JSON.stringify(data.usage)
-        );
-        throw new Error(
-          "Model response was truncated before completing the JSON (hit the " +
-          "output token limit). Try tidying fewer tabs or use a model with a " +
-          "larger output budget."
-        );
-      }
-
-      const message = data.choices?.[0]?.message;
-      let content = message?.content;
-      if (Array.isArray(content)) {
-        content = content.map((part) => part?.text || part?.content || "").join("");
-      }
-      content = (content || "").trim();
-      if (!content && message?.reasoning) content = String(message.reasoning).trim();
-
-      if (!content) {
-        Log.ai.error(
-          "Model returned an empty completion.",
-          "finish_reason:", data.choices?.[0]?.finish_reason,
-          "| model:", data.model,
-          "| usage:", JSON.stringify(data.usage)
-        );
-        throw new Error(
-          "Model returned empty content. Try a concrete instruct model " +
-          "(e.g. openai/gpt-4o-mini) instead of a free/reasoning router."
-        );
-      }
-      // Strip a stray ```json fence if the model wrapped its JSON.
-      return content.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-    },
-
-    // Parse the model's text into validated [{name, tabs:[<tabEl>]}] groups,
-    // mapping indices back to real tab elements and using each tab at most once.
-    // At most (multi-tab group count) single-tab groups survive; surplus
-    // singletons plus any tab the model omitted land in a trailing "Other"
-    // group (TIDY-13).
-    parseGroups(text, sourceTabs) {
-      const preview = () => text.slice(0, CONFIG.api.outputPreviewMaxChars);
-      let parsed;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        Log.ai.debug("Completion was not strict JSON; extracting the first {…} block.");
-        const match = text.match(/\{[\s\S]*\}/);
-        if (!match) {
-          Log.ai.error("Could not extract any JSON object from the model output (truncated):", preview());
-          throw new Error("Could not parse model output: " + preview());
-        }
-        parsed = JSON.parse(match[0]);
-      }
-
-      const used = new Set();
-      const result = [];
-      const groupList = Array.isArray(parsed?.groups) ? parsed.groups : [];
-      for (const group of groupList) {
-        const members = [];
-        for (const index of Array.isArray(group?.tabs) ? group.tabs : []) {
-          const tab = sourceTabs[index];
-          if (tab && !used.has(index)) {
-            used.add(index);
-            members.push(tab);
-          }
-        }
-        if (members.length) result.push({ name: group.name || "Group", tabs: members });
-      }
-
-      // Enforce the single-tab budget: keep at most as many single-tab groups as
-      // there are multi-tab groups, in plan order. Surplus singletons join the
-      // omitted tabs in a trailing "Other" group (TIDY-13).
-      const singletonBudget = result.filter((g) => g.tabs.length >= 2).length;
-      const kept = [];
-      const overflow = [];
-      let singletonsKept = 0;
-      for (const group of result) {
-        if (group.tabs.length >= 2) {
-          kept.push(group);
-        } else if (singletonsKept < singletonBudget) {
-          kept.push(group);
-          singletonsKept++;
-        } else {
-          overflow.push(...group.tabs);
-        }
-      }
-      if (overflow.length) {
-        Log.ai.debug(`Single-tab budget exceeded; folding ${overflow.length} surplus singleton tab(s) into "Other".`);
-      }
-
-      const ungrouped = sourceTabs.filter((_, i) => !used.has(i));
-      if (ungrouped.length) {
-        Log.ai.debug(`Model left ${ungrouped.length} tab(s) ungrouped; collecting them into "Other".`);
-      }
-      const other = [...overflow, ...ungrouped];
-      if (other.length) {
-        kept.push({ name: "Other", tabs: other });
-      }
-      Log.ai.debug(`Parsed model output into ${kept.length} group(s) covering ${used.size + ungrouped.length} tab(s).`);
-      return kept;
-    },
-  };
-
-  // ============================================================================
-  // Native Zen tab groups
-  // ============================================================================
-  const groups = {
-    // Create one fresh native group from `members`. To guarantee the new group
-    // is never NESTED, any member already in a group is first pulled out to the
-    // top level so the insertBefore anchor is always a top-level tab.
-    create(members, label, color) {
-      if (typeof gBrowser.ungroupTab === "function") {
-        for (const tab of members) {
-          if (!tab.group) continue;
-          try {
-            gBrowser.ungroupTab(tab);
-          } catch (e) {
-            Log.groups.debug("Failed to detach a tab from its current group before regrouping:", e?.message);
-          }
-        }
-      }
-
-      // Try a few option shapes: some builds ignore insertBefore or require
-      // isUserTriggered. The first that doesn't throw wins.
-      const anchor = members[0];
-      const attempts = [
-        { label, color, insertBefore: anchor },
-        { label, color },
-        { label, color, isUserTriggered: true },
-      ];
-      for (const options of attempts) {
-        try {
-          const group = gBrowser.addTabGroup(members, options);
-          // Some builds ignore the label/color options; set them explicitly.
-          if (group) {
-            try {
-              if (label) setGroupName(group, label);
-              if (color) setGroupColor(group, color);
-            } catch { /* non-fatal */ }
-          }
-          return true;
-        } catch (e) {
-          Log.groups.debug(`addTabGroup attempt failed for group "${label}":`, e?.message);
-        }
-      }
-      Log.groups.error(`Failed to create tab group "${label}" after ${attempts.length} attempts (${members.length} tab(s)).`);
-      return false;
-    },
-
-    // Apply the model's plan by reconciling against existing groups in place:
-    // groups whose name survives keep their position + color, only changed tabs
-    // move, and abandoned groups dissolve. No nesting, minimal disruption.
-    apply(plan) {
-      if (typeof gBrowser.addTabGroup !== "function") {
-        throw new Error("gBrowser.addTabGroup is unavailable in this Zen build.");
-      }
-      groups.reconcile(plan, groups.existingFor(plan));
-    },
-
-    // Map of normalized name -> group element for the groups that currently hold
-    // the tabs this plan reorganizes. Derived from the source tabs' own `.group`
-    // (not a workspace-section scan): a re-tidy reconsiders already-grouped tabs,
-    // so their live groups are exactly the ones to reuse-in-place or dissolve.
-    // Section-scoped lookups miss them when the active section resolves wrong
-    // (e.g. after a workspace switch), which left the old groups undissolved and
-    // stacked, named, beneath the new layout (the re-tidy flicker; TIDY-9).
-    existingFor(plan) {
-      const map = new Map();
-      for (const group of plan) {
-        for (const tab of group.tabs) {
-          if (!tabs.isAlive(tab)) continue;
-          const el = tab.group;
-          if (!el) continue;
-          const key = normalizeName(getGroupName(el));
-          if (key && !map.has(key)) map.set(key, el);
-        }
-      }
-      return map;
-    },
-
-    // In-place reconcile against current groups. Groups whose name survives are
-    // KEPT in place (position + color preserved); only the tabs that actually
-    // changed are moved. Genuinely new groups are created; groups the plan
-    // abandoned empty out and dissolve.
-    reconcile(plan, existing) {
-      const usedColors = new Set();
-      const palette = CONFIG.grouping.colors;
-      let paletteIndex = 0;
-      const nextColor = () => {
-        let color;
-        do { color = palette[paletteIndex++ % palette.length]; }
-        while (usedColors.has(color) && paletteIndex <= palette.length);
-        usedColors.add(color);
-        return color;
-      };
-
-      // Dissolve the groups the plan abandons BEFORE building the new layout, so
-      // the old labelled groups never coexist with the freshly created ones (the
-      // re-tidy "two stacked groups" flicker; TIDY-9). Native group creation and
-      // dissolve are animated AND deferred, so an emptiness check that runs after
-      // creation races the tab move under load and leaves husks painted beneath
-      // the new groups. Detaching each tab to the top level and removing the now
-      // -empty element up front avoids that race entirely.
-      const planNames = new Set(plan.map((group) => normalizeName(group.name)));
-      for (const [name, el] of existing) {
-        if (planNames.has(name)) continue; // reused in place; keep it
-        groups.dissolve(el);
-      }
-
-      for (const group of plan) {
-        const live = group.tabs.filter(tabs.isAlive);
-        const dropped = group.tabs.length - live.length;
-        if (dropped) Log.groups.warn(`Group "${group.name}": ${dropped} tab(s) were closed during the tidy and will be skipped.`);
-        if (!live.length) {
-          Log.groups.debug(`Group "${group.name}" has no live tabs after filtering; skipping.`);
-          continue;
-        }
-
-        const el = existing.get(normalizeName(group.name));
-        if (el && typeof el.addTabs === "function") {
-          // Keep this group in place; move in only the tabs not already here.
-          usedColors.add(getGroupColor(el));
-          const toAdd = live.filter((tab) => tab.group !== el);
-          if (toAdd.length) {
-            Log.groups.debug(`Reusing existing group "${group.name}" in place; adding ${toAdd.length} tab(s).`);
-            try { el.addTabs(toAdd); }
-            catch (e) { Log.groups.warn(`Failed to add tabs to existing group "${group.name}".`, e); }
-          }
-        } else {
-          const color = nextColor();
-          Log.groups.debug(`Creating new group "${group.name}" with ${live.length} tab(s) (color: ${color}).`);
-          groups.create(live, group.name, color);
-        }
-      }
-    },
-
-    // Synchronously dissolve a group the re-tidy abandoned: detach every live
-    // tab to the top level (the tabs stay open) and remove the now-empty group
-    // element. Native ungroupTab/removeTabGroup are animated AND deferred, so
-    // under load they don't tear the element down in the same frame -- which is
-    // what let the old groups stay painted, named, beneath the new layout (the
-    // re-tidy "two stacked groups" flicker; TIDY-9). Stripping the name FIRST,
-    // synchronously, is the one thing we can guarantee in-frame: from that point
-    // the husk is an anonymous, emptying element, never a named group competing
-    // with the new ones. The detach + removal below (and the empty-group sweep)
-    // finish the actual teardown.
-    dissolve(el) {
-      try { el.label = ""; el.removeAttribute?.("label"); } catch { /* non-fatal */ }
-
-      for (const tab of [...getGroupTabs(el)].filter(tabs.isAlive)) {
-        if (typeof gBrowser.ungroupTab !== "function") break;
-        try { gBrowser.ungroupTab(tab); }
-        catch (e) { Log.groups.debug("Failed to detach a tab while dissolving an abandoned group:", e?.message); }
-      }
-      if (groups.hasLiveTabs(el)) return; // teardown deferred; the empty-group sweep finishes it
-      try { gBrowser.removeTabGroup?.(el); }
-      catch (e) { Log.groups.debug("removeTabGroup failed while dissolving an abandoned group:", e?.message); }
-      if (el.isConnected) { try { el.remove(); } catch { /* already detached */ } }
-    },
-
-    // Is a group element holding at least one tab that isn't closing?
-    hasLiveTabs(groupEl) {
-      for (const tab of getGroupTabs(groupEl)) {
-        if (tabs.isAlive(tab)) return true;
-      }
-      return false;
-    },
-
-    // Dissolve any group left empty (after a re-tidy, a close, or a manual drag
-    // moved its last tab out). Scoped to the active workspace.
-    removeEmpty() {
-      const section = dom.activeSection() || doc;
-      let removed = 0;
-      for (const groupEl of [...section.querySelectorAll("tab-group")]) {
-        if (groups.hasLiveTabs(groupEl)) continue;
-        // Don't dissolve a group the user is mid-rename on.
-        if (groupEl.querySelector?.(".zen-tidy-tabs-inline-editing")) continue;
-        try {
-          // The group is empty, so removing it never closes a live tab.
-          if (typeof gBrowser.removeTabGroup === "function") gBrowser.removeTabGroup(groupEl);
-          else groupEl.remove();
-          removed++;
-        } catch (e) {
-          try { groupEl.remove(); removed++; }
-          catch { Log.groups.warn("Could not remove an empty tab group via API or direct DOM removal.", e); }
-        }
-      }
-      if (removed) Log.groups.debug(`Removed ${removed} empty group(s) from the active workspace.`);
-      return removed;
-    },
-
-    // Tab removal animates, so a single check can miss a just-emptied group.
-    // Poll a few times to reliably catch the group becoming empty.
-    scheduleEmptyCheck() {
-      let tries = 0;
-      const tick = () => {
-        groups.removeEmpty();
-        if (++tries < CONFIG.timing.emptyCheckMaxTries) setTimeout(tick, CONFIG.timing.emptyCheckIntervalMs);
-      };
-      setTimeout(tick, CONFIG.timing.emptyCheckDelayMs);
-    },
-
-    // Watch the tab strip so groups emptied by native drag-and-drop also get
-    // dissolved (the "groups don't always close when empty" bug).
-    installEmptyWatcher() {
-      if (win.__zenTidyTabsEmptyWatcher) return;
-      win.__zenTidyTabsEmptyWatcher = true;
-      const root = doc.getElementById("tabbrowser-tabs") || doc.documentElement;
-      let pending = null;
-      const observer = new win.MutationObserver(() => {
-        if (pending) return;
-        pending = setTimeout(() => { pending = null; groups.removeEmpty(); }, CONFIG.timing.emptyWatcherDebounceMs);
-      });
-      observer.observe(root, { childList: true, subtree: true });
-      Log.groups.debug("Empty-group watcher installed on", dom.describe(root) + ".");
-    },
-  };
-
-  // ============================================================================
-  // DOM builders for the modals.
-  // ============================================================================
-  const make = {
-    el(tag, className, text) {
-      const node = doc.createElement(tag);
-      if (className) node.className = className;
-      if (text != null) node.textContent = text;
-      return node;
-    },
-    field(labelText, control) {
-      const field = make.el("div", "zen-tidy-tabs-field");
-      field.append(make.el("label", "zen-tidy-tabs-label", labelText), control);
-      return field;
-    },
-    input(value, { type = "text", placeholder = "" } = {}) {
-      const input = make.el("input", "zen-tidy-tabs-input");
-      input.type = type;
-      input.value = value ?? "";
-      if (placeholder) input.placeholder = placeholder;
-      return input;
-    },
-    button(text, variant = "") {
-      return make.el("button", "zen-tidy-tabs-btn" + (variant ? " " + variant : ""), text);
-    },
-  };
-
-  // ============================================================================
-  // Modal — a single themed overlay + panel, styled to match Zen.
-  // ============================================================================
-  const modal = {
-    keyHandler: null,
-
-    open(title) {
-      modal.close();
-
-      const overlay = make.el("div", "zen-tidy-tabs-overlay");
-      overlay.id = CONFIG.ui.overlayId;
-
-      const panel = make.el("div", "zen-tidy-tabs-modal");
-      panel.setAttribute("role", "dialog");
-      panel.setAttribute("aria-modal", "true");
-      panel.setAttribute("aria-label", title);
-
-      const header = make.el("div", "zen-tidy-tabs-modal-header");
-      header.append(make.el("div", "zen-tidy-tabs-modal-title", title));
-      const closeBtn = make.el("button", "zen-tidy-tabs-modal-close", "✕");
-      closeBtn.setAttribute("aria-label", "Close");
-      closeBtn.addEventListener("click", modal.close);
-      header.append(closeBtn);
-
-      const body = make.el("div", "zen-tidy-tabs-modal-body");
-      const footer = make.el("div", "zen-tidy-tabs-modal-footer");
-      panel.append(header, body, footer);
-      overlay.append(panel);
-
-      // Click outside the panel, or Escape, closes the modal; Tab stays trapped.
-      overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) modal.close(); });
-      modal.keyHandler = (e) => {
-        if (e.key === "Escape") modal.close();
-        else if (e.key === "Tab") modal.trapFocus(e, panel);
-      };
-      doc.addEventListener("keydown", modal.keyHandler, true);
-
-      (doc.documentElement || doc.body).appendChild(overlay);
-      requestAnimationFrame(() => overlay.classList.add("open"));
-      return { overlay, body, footer };
-    },
-
-    // Cycle focus among the panel's focusable elements instead of escaping to
-    // the underlying chrome.
-    trapFocus(e, panel) {
-      const focusable = [...panel.querySelectorAll(
-        "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
-      )].filter((el) => !el.disabled && el.offsetParent !== null);
-      if (!focusable.length) return;
-
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = doc.activeElement;
-      if (e.shiftKey && (active === first || !panel.contains(active))) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    },
-
-    close() {
-      if (modal.keyHandler) {
-        doc.removeEventListener("keydown", modal.keyHandler, true);
-        modal.keyHandler = null;
-      }
-      doc.getElementById(CONFIG.ui.overlayId)?.remove();
-    },
-  };
-
-  // ============================================================================
-  // Modal contents — settings.
-  // ============================================================================
-  const ui = {
-    // A segmented single-choice control. options = [[value, text], ...].
-    segmentedControl(options, current) {
-      let value = current;
-      const segment = make.el("div", "zen-tidy-tabs-segment");
-      for (const [optionValue, text] of options) {
-        const button = make.el("button", "zen-tidy-tabs-seg", text);
-        if (optionValue === current) button.classList.add("active");
-        button.addEventListener("click", () => {
-          value = optionValue;
-          segment.querySelectorAll(".zen-tidy-tabs-seg").forEach((s) => s.classList.remove("active"));
-          button.classList.add("active");
-        });
-        segment.append(button);
-      }
-      return { el: segment, get: () => value };
-    },
-
-    // App settings: key, model, label appearance, and what's sent to the AI.
-    settings() {
-      const { body, footer } = modal.open("Zen Tidy Tabs Settings");
-      Log.user.debug("Opened the settings modal.");
-
-      const key = make.input(prefs.apiKey(), { type: "password", placeholder: "sk-or-v1-..." });
-      const model = make.input(prefs.model(), { placeholder: CONFIG.api.defaultModel });
-
-      const labelSegment = ui.segmentedControl(
-        [["filled", "Colored"], ["text", "Text only"]],
-        prefs.labelStyle()
-      );
-      const urlSegment = ui.segmentedControl(
-        [["detailed", "Detailed"], ["compact", "Compact"], ["minimal", "Minimal"]],
-        prefs.urlMode()
-      );
-      const urlHint = make.el(
-        "p", "zen-tidy-tabs-hint",
-        "What each tab sends to the AI — Detailed: title + URL · Compact: title + domain · " +
-        "Minimal: title only. Query strings are never sent."
-      );
-
-      const keyHint = make.el("p", "zen-tidy-tabs-hint");
-      keyHint.append(doc.createTextNode("Key is stored locally. Get one at "));
-      const link = make.el("a", "zen-tidy-tabs-link", "openrouter.ai/keys");
-      link.addEventListener("click", () => win.openTrustedLinkIn?.("https://openrouter.ai/keys", "tab"));
-      keyHint.append(link, doc.createTextNode("."));
-
-      body.append(
-        make.field("OpenRouter API key", key),
-        make.field("Model", model),
-        make.field("Group labels", labelSegment.el),
-        make.field("Tab info sent to AI", urlSegment.el),
-        urlHint,
-        keyHint
-      );
-
-      const cancel = make.button("Cancel", "ghost");
-      cancel.addEventListener("click", modal.close);
-
-      const save = make.button("Save settings", "primary");
-      save.addEventListener("click", () => {
-        prefs.set(CONFIG.prefs.apiKey, key.value.trim());
-        prefs.set(CONFIG.prefs.model, model.value.trim());
-        prefs.set(CONFIG.prefs.labelStyle, labelSegment.get());
-        prefs.set(CONFIG.prefs.urlMode, urlSegment.get());
-        Log.user.info(`Settings saved (model: ${model.value.trim() || CONFIG.api.defaultModel}, labelStyle: ${labelSegment.get()}, urlMode: ${urlSegment.get()}, apiKey: ${key.value.trim() ? "set" : "empty"}).`);
-        styles.inject(); // re-apply label appearance immediately
-        modal.close();
-        orchestrator.notify("Settings saved.");
-      });
-
-      footer.append(make.el("div", "zen-tidy-tabs-spacer"), cancel, save);
-      key.focus();
-    },
-  };
-
-  // ============================================================================
-  // The Tidy control — a hover-reveal twin of Zen's Clear button.
-  // ============================================================================
-  const control = {
-    // Build the control. When `twin` (the Clear button) is given, clone its
-    // element type + classes so it inherits Clear's look and hover behavior.
-    // Clear may show its text via a `label` attribute (XUL), so set both.
-    build(twin) {
-      const el = doc.createElement(twin ? twin.tagName : "span");
-      el.id = CONFIG.ui.controlId;
-      el.textContent = CONFIG.ui.label;
-      el.setAttribute("label", CONFIG.ui.label);
-      el.setAttribute("tooltiptext", CONFIG.ui.tooltip);
-      el.title = CONFIG.ui.tooltip;
-      el.className = twin ? twin.className : "zen-tidy-tabs-fallback";
-      if (twin) {
-        // Keep Clear's look, but never its control class: Zen's own first-match
-        // querySelector for that class must resolve to the real Clear, not our
-        // twin, or the real Clear loses its icon/styling (CONTROL-6).
-        el.classList.remove(CONFIG.ui.clearButtonClass);
-        el.dataset.twin = "1";
-      }
-
-      const tidy = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        Log.user.debug("Tidy control activated (click / command).");
-        orchestrator.runTidy();
-      };
-      el.addEventListener("click", tidy);
-      el.addEventListener("command", tidy); // XUL buttons fire command
-      el.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        Log.user.debug("Tidy control right-clicked; opening settings.");
-        ui.settings();
-      });
-      return el;
-    },
-
-    // True when a twin already exists AND sits immediately before the ACTIVE
-    // workspace's Clear control. A twin left behind in another workspace does
-    // not count, so a workspace switch re-places it (CONTROL-7).
-    twinIsCurrent() {
-      const existing = doc.getElementById(CONFIG.ui.controlId);
-      if (!(existing?.dataset?.twin === "1" && existing.isConnected)) return false;
-      const clear = dom.clearControl();
-      return (
-        !!clear &&
-        existing.parentElement === clear.parentElement &&
-        existing.nextElementSibling === clear
-      );
-    },
-
-    // Insert the control as a twin right next to the active workspace's Clear.
-    // Returns true once a twin is in place. Idempotent: skips work if the twin
-    // is already current; otherwise removes any stale twin (e.g. left in another
-    // workspace) and re-places it beside the active Clear.
-    placeTwinIfClearPresent() {
-      if (control.twinIsCurrent()) return true;
-      const clear = dom.clearControl();
-      if (!clear?.parentElement) return false;
-      doc.getElementById(CONFIG.ui.controlId)?.remove();
-      clear.parentElement.insertBefore(control.build(clear), clear);
-      Log.dom.info("Tidy control mounted as a twin of the Clear button (" + dom.describe(clear) + ").");
-      return true;
-    },
-
-    // Some builds only add the Clear control while the separator is hovered.
-    // Watch for that and place the twin the moment Clear appears; the watcher
-    // stays installed so the twin is re-created if Zen rebuilds the row.
-    installClearWatcher() {
-      if (win.__zenTidyTabsClearWatcher) return;
-      win.__zenTidyTabsClearWatcher = true;
-      // Hover anywhere in the chrome: cheap because placeTwinIfClearPresent
-      // early-returns once a twin exists.
-      const target = doc.documentElement;
-      target.addEventListener("mouseover", () => control.placeTwinIfClearPresent(), true);
-      Log.dom.debug("Clear-button hover watcher installed on", dom.describe(target) + ".");
-    },
-
-    // Zen renders one <zen-workspace> per workspace and swaps the [active] one
-    // on every workspace change. Re-mount on each change so the single Tidy
-    // control follows the user into whichever workspace they're viewing, instead
-    // of staying behind in the first one (CONTROL-7). Registered once; only set
-    // the guard after a successful registration so init can retry if Zen's
-    // workspace API isn't ready yet.
-    installWorkspaceWatcher() {
-      if (win.__zenTidyTabsWorkspaceWatcher) return;
-      const zw = win.gZenWorkspaces;
-      if (typeof zw?.addChangeListeners !== "function") return;
-      win.__zenTidyTabsWorkspaceWatcher = true;
-      zw.addChangeListeners(() => control.mount(), { once: false });
-      Log.dom.debug("Workspace-change watcher installed; Tidy control will follow the active workspace.");
-    },
-
-    // Mount: twin beside Clear if present; else a hover-reveal fallback on the
-    // separator; always install the watchers so the twin re-appears when Clear
-    // shows and follows the active workspace.
-    mount() {
-      control.installClearWatcher();
-      control.installWorkspaceWatcher();
-      if (control.placeTwinIfClearPresent()) return true;
-
-      // Relocate a stale fallback that belongs to another workspace's section so
-      // exactly one control exists, in the active workspace (CONTROL-7).
-      const existing = doc.getElementById(CONFIG.ui.controlId);
-      const section = dom.activeSection();
-      if (existing && section && !section.contains(existing)) existing.remove();
-
-      if (!doc.getElementById(CONFIG.ui.controlId)) {
-        const anchor = section && dom.firstNormalNode(section);
-        if (anchor?.parentElement) {
-          anchor.parentElement.insertBefore(control.build(null), anchor);
-          Log.dom.info("Tidy control mounted via separator fallback (hover to reveal; will upgrade to a Clear twin when one appears).");
-          return true;
-        }
-      }
-
-      Log.dom.debug("No mount target available yet; will retry or wait for a hover.");
-      return !!doc.getElementById(CONFIG.ui.controlId);
-    },
-
-    setBusy(busy) {
-      const el = doc.getElementById(CONFIG.ui.controlId);
-      if (!el) return;
-      el.textContent = busy ? CONFIG.ui.busyLabel : CONFIG.ui.label;
-      el.setAttribute("label", busy ? CONFIG.ui.busyLabel : CONFIG.ui.label);
-      el.style.pointerEvents = busy ? "none" : "";
-    },
-  };
-
-  // ============================================================================
-  // Native group edit panel tweaks (right-click a badge opens Zen's own panel).
-  // We open the panel untouched, then apply two changes Zen doesn't offer:
-  //   - hide the redundant "Save and close group" action (PANEL-3): for an
-  //     already-saved group it does the same thing as "Delete group";
-  //   - repair "Ungroup tabs" (PANEL-4): Zen's native action is currently inert,
-  //     so we intercept it in the panel's capture phase and ungroup ourselves.
-  // Both are guarded by CONFIG.panel flags so a future Zen fix can switch them
-  // back to the native behaviour without code edits.
-  // ============================================================================
-  const nativePanel = {
-    // Run once per panel open, right after openEditModal.
-    customize() {
-      if (CONFIG.panel.hideSaveAndClose) nativePanel.hideSaveAndClose();
-      if (CONFIG.panel.overrideUngroup) nativePanel.installUngroupOverride();
-    },
-
-    // Hide Zen's "Save and close group" toolbarbutton. Zen re-runs its own
-    // enable/disable logic on every open but never un-hides it, so setting
-    // hidden here sticks for the life of the panel.
-    hideSaveAndClose() {
-      const btn = doc.getElementById(CONFIG.panel.ids.saveAndClose);
-      if (btn) btn.hidden = true;
-    },
-
-    // Catch the "Ungroup tabs" command in the panel's capture phase, ahead of
-    // Zen's own (inert) handler on the button, and ungroup the group ourselves.
-    // The panel element is reused across opens, so install the listener once.
-    installUngroupOverride() {
-      if (win.__zenTidyTabsPanelOverride) return;
-      const panel = gBrowser.tabGroupMenu?.panel;
-      if (!panel) return;
-      const onCommand = (e) => {
-        if (e.target?.id !== CONFIG.panel.ids.ungroup) return;
-        // Beat (and silence) Zen's button-level handler.
-        e.preventDefault();
-        e.stopPropagation();
-        nativePanel.ungroup(gBrowser.tabGroupMenu?.activeGroup);
-      };
-      panel.addEventListener("command", onCommand, true);
-      win.__zenTidyTabsPanelOverride = { panel, onCommand };
-      Log.user.debug("Installed 'Ungroup tabs' override on the native panel.");
-    },
-
-    // Drop the override (re-eval cleanup); it re-installs on the next panel open.
-    uninstall() {
-      const prev = win.__zenTidyTabsPanelOverride;
-      if (!prev) return;
-      try { prev.panel.removeEventListener("command", prev.onCommand, true); }
-      catch { /* panel already torn down */ }
-      win.__zenTidyTabsPanelOverride = null;
-    },
-
-    // Pull every tab out of `group` (the tabs stay open), dissolve the now-empty
-    // group, and close the panel. Uses the same primitive as the tidier.
-    ungroup(group) {
-      if (!group) return;
-      const name = getGroupName(group);
-      const members = [...getGroupTabs(group)].filter(tabs.isAlive);
-      for (const tab of members) {
-        try { gBrowser.ungroupTab(tab); }
-        catch (e) { Log.user.warn(`Failed to ungroup a tab from "${name}".`, e); }
-      }
-      try {
-        if (!groups.hasLiveTabs(group) && typeof gBrowser.removeTabGroup === "function") {
-          gBrowser.removeTabGroup(group);
-        }
-      } catch (e) {
-        Log.user.debug("removeTabGroup after ungroup failed:", e?.message);
-      }
-      try { gBrowser.tabGroupMenu?.close?.(); }
-      catch { /* panel may already be gone */ }
-      Log.user.info(`Ungrouped ${members.length} tab(s) from "${name}".`);
-    },
-  };
-
-  // ============================================================================
-  // Group label editing.
-  //   left click  → inline rename (an <input> overlaid on the badge)
-  //   right click → Zen's native group edit panel (rename + recolor)
-  // Each gesture maps to exactly one action, so rapid or mixed clicks can never
-  // leave the badge in an inconsistent state. The label itself is a XUL element,
-  // which ignores `contenteditable`, so inline editing swaps in a real HTML
-  // <input> rather than trying to make the label editable in place.
-  // ============================================================================
-  const HTML_NS = "http://www.w3.org/1999/xhtml";
-
-  const editor = {
-    active: null, // { input, labelEl, group, original, discard, cleanup }
-
-    install() {
-      // Re-evaluating the script reuses the same window, so drop the previous
-      // load's listeners (refs survive on `win`) before binding this load's.
-      const prev = win.__zenTidyTabsEditorListeners;
-      if (prev) {
-        doc.removeEventListener("click", prev.onClick, true);
-        doc.removeEventListener("contextmenu", prev.onContextMenu, true);
-      }
-      editor.cancelInline();
-      // Drop the previous load's native-panel override (it re-installs lazily).
-      nativePanel.uninstall();
-
-      const onClick = (e) => {
-        // XUL fires `click` for the right button too (unlike HTML); without this
-        // a right click would also start an inline rename.
-        if (e.button !== 0) return;
-        // A click on our own inline input must not reach Zen's tab-group handler,
-        // which collapses the group. The second click of a double-click lands
-        // here because the badge is hidden behind the input.
-        if (e.target?.closest?.(".zen-tidy-tabs-inline-input")) {
-          e.stopPropagation();
-          return;
-        }
-        const labelEl = e.target?.closest?.(".tab-group-label");
-        if (!labelEl) return;
-        const group = labelEl.closest("tab-group");
-        if (!group) return;
-
-        e.preventDefault();
-        e.stopPropagation();
-
-        editor.startInline(group, labelEl);
-      };
-
-      const onContextMenu = (e) => {
-        // Match the inline input too, so a right click mid-rename still opens the
-        // panel rather than landing on the (hidden) label.
-        const hit = e.target?.closest?.(".tab-group-label, .zen-tidy-tabs-inline-input");
-        if (!hit) return;
-        const group = hit.closest("tab-group");
-        if (!group) return;
-
-        e.preventDefault();
-        e.stopPropagation();
-
-        editor.cancelInline();
-        // Defer past this gesture: opening the XUL popup synchronously lets the
-        // gesture's trailing mouseup roll it straight back up.
-        win.setTimeout(() => {
-          try {
-            gBrowser.tabGroupMenu?.openEditModal(group);
-            // Apply our tweaks (hide "Save and close", repair "Ungroup tabs")
-            // now the native panel is up.
-            nativePanel.customize();
-          } catch (err) {
-            Log.user.error("Failed to open Zen's native group edit panel.", err);
-          }
-        }, 0);
-      };
-
-      // Capture, so we act before the label's own handlers.
-      doc.addEventListener("click", onClick, true);
-      doc.addEventListener("contextmenu", onContextMenu, true);
-      win.__zenTidyTabsEditorListeners = { onClick, onContextMenu };
-
-      Log.user.debug("Group label editor installed.");
-    },
-
-    startInline(group, labelEl) {
-      // One editor at a time; re-focus if the same label is already live.
-      if (editor.active?.labelEl === labelEl) {
-        editor.active.input.focus();
-        return;
-      }
-      editor.cancelInline();
-
-      const original = getGroupName(group);
-
-      // A real HTML input — contenteditable is a no-op on the XUL label.
-      const input = doc.createElementNS(HTML_NS, "input");
-      input.className = "zen-tidy-tabs-inline-input";
-      input.value = original;
-      input.setAttribute("aria-label", "Rename group");
-
-      // Copy the badge's own look (color, background, font, padding, shape) onto
-      // the input so the rename feels in-place rather than like a form field.
-      // Read while the label is still rendered, then hand its spot to the input.
-      const cs = win.getComputedStyle(labelEl);
-      const inherited = [
-        "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing",
-        "lineHeight", "color", "backgroundColor", "backgroundImage",
-        "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
-        "borderRadius", "height", "textAlign", "textShadow",
-      ];
-      for (const prop of inherited) input.style[prop] = cs[prop];
-      // Size to the text, not the badge's slot: the label can be stretched by
-      // its flex parent, so letting the input fill (or copying the label's
-      // width) balloons it to the full sidebar. Measure the text with a hidden
-      // span in the same font and pin the input's content-box width to it, so
-      // the field hugs its text and grows as you type.
-      const measure = doc.createElementNS(HTML_NS, "span");
-      measure.style.position = "absolute";
-      measure.style.visibility = "hidden";
-      measure.style.whiteSpace = "pre";
-      measure.style.pointerEvents = "none";
-      for (const prop of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing"]) {
-        measure.style[prop] = cs[prop];
-      }
-      const sizeToText = () => {
-        measure.textContent = input.value || "";
-        const w = Math.ceil(measure.getBoundingClientRect().width) + 2;
-        input.style.width = `${Math.max(w, 8)}px`;
-      };
-      input.style.boxSizing = "content-box";
-      input.style.flex = "0 0 auto";
-
-      // Hide the native label and drop the input (and its measuring span) in.
-      labelEl.classList.add("zen-tidy-tabs-inline-editing");
-      // Zen's empty sidebar is `-moz-window-dragging: drag`, so the window
-      // manager eats a mouse press there before the DOM sees it; this marker
-      // drives a CSS rule that disables that while editing, so the click-away
-      // handler still fires. (BADGE-7)
-      doc.documentElement.classList.add("zen-tidy-tabs-editing");
-      labelEl.style.display = "none";
-      labelEl.parentNode.insertBefore(input, labelEl);
-      input.parentNode.insertBefore(measure, input);
-      sizeToText();
-
-      let settled = false;
-      const finish = (commit) => {
-        if (settled) return;
-        settled = true;
-        const name = input.value.trim();
-        editor.finishInline();
-        if (commit && name && name !== original) {
-          try {
-            setGroupName(group, name);
-            Log.user.info(`Renamed group "${original}" to "${name}".`);
-          } catch (e) {
-            Log.user.error(`Failed to rename group "${original}" to "${name}".`, e);
-          }
-        }
-      };
-
-      const onKey = (e) => {
-        if (e.key === "Enter") { e.preventDefault(); finish(true); }
-        else if (e.key === "Escape") { e.preventDefault(); finish(false); }
-        e.stopPropagation();
-      };
-      const onBlur = () => finish(true);
-      // A non-focusable XUL target (a tab, the toolbar) doesn't blur the input,
-      // so commit on any mouse press outside it. mousedown, not pointerdown:
-      // chrome XUL doesn't deliver pointer events here.
-      const onDocDown = (e) => {
-        if (e.target === input || input.contains(e.target)) return;
-        finish(true);
-      };
-
-      input.addEventListener("input", sizeToText);
-      input.addEventListener("keydown", onKey, true);
-      input.addEventListener("blur", onBlur);
-      doc.addEventListener("mousedown", onDocDown, true);
-
-      editor.active = {
-        input,
-        labelEl,
-        group,
-        original,
-        discard: () => finish(false),
-        cleanup: () => {
-          measure.remove();
-          input.removeEventListener("input", sizeToText);
-          input.removeEventListener("keydown", onKey, true);
-          input.removeEventListener("blur", onBlur);
-          doc.removeEventListener("mousedown", onDocDown, true);
-        },
-      };
-
-      input.focus();
-      input.select();
-    },
-
-    // Tear down the editor's DOM, restoring the native label.
-    finishInline() {
-      const state = editor.active;
-      if (!state) return;
-      editor.active = null;
-      state.cleanup?.();
-      state.input.remove();
-      doc.documentElement.classList.remove("zen-tidy-tabs-editing");
-      state.labelEl.style.removeProperty("display");
-      state.labelEl.classList.remove("zen-tidy-tabs-inline-editing");
-    },
-
-    // Abandon an in-progress inline edit without renaming.
-    cancelInline() {
-      editor.active?.discard?.();
-    },
-  };
-
-  // ============================================================================
-  // Styles — only our control; groups keep Zen's native appearance.
-  // ============================================================================
-  const styles = {
-    // CSS variables resolved against Zen's palette, with dark fallbacks.
-    theme: {
-      bg: "var(--zen-main-browser-background, #1f1e25)",
-      elevated: "var(--zen-colors-tertiary, #2a2833)",
-      border: "var(--zen-colors-border, #3a3845)",
-      text: "var(--zen-primary-color, #ECECEC)",
-      muted: "#9b99a6",
-      accent: "var(--zen-primary-color, #6c5ce7)",
-    },
-
-    // Text-only labels (Arc-style): drop the colored background and render the
-    // name in a neutral, theme-aware weight. Empty when the default "filled"
-    // style is on.
-    labelStyleCss() {
-      if (prefs.labelStyle() !== "text") return "";
-      return `
-        .tab-group-label {
-          background: transparent !important;
-          color: var(--toolbox-textcolor, var(--toolbar-color, currentColor)) !important;
-          opacity: .9;
-          font-weight: 700 !important;
-          letter-spacing: .01em;
-          text-shadow: none !important;
-        }
-        .tab-group-label:hover { opacity: 1; }
-      `;
-    },
-
-    inject() {
-      const t = styles.theme;
-      doc.getElementById(CONFIG.ui.styleId)?.remove();
-      const style = doc.createElement("style");
-      style.id = CONFIG.ui.styleId;
-      style.textContent = `
-        /* ---- Tidy control: twin of Clear ---- */
-        #${CONFIG.ui.controlId} {
-          cursor: pointer;
-          color: inherit !important;
-          font: inherit !important;
-          background: none !important;
-          border: none !important;
-          box-shadow: none !important;
-        }
-        #${CONFIG.ui.controlId}::before { content: none !important; }
-        #${CONFIG.ui.controlId}.zen-tidy-tabs-fallback {
-          display: block !important;
-          visibility: visible !important;
-          box-sizing: border-box;
-          width: calc(100% - 12px);
-          margin: 2px 6px;
-          padding: 2px 6px;
-          text-align: right;
-          font-size: 12px;
-          color: ${t.accent} !important;
-          opacity: 0;
-          transition: opacity .12s ease;
-        }
-        .zen-workspace-tabs-section:hover #${CONFIG.ui.controlId}.zen-tidy-tabs-fallback { opacity: .85; }
-        #${CONFIG.ui.controlId}.zen-tidy-tabs-fallback:hover { opacity: 1; }
-
-        /* ---- Modal ---- */
-        .zen-tidy-tabs-overlay {
-          position: fixed; inset: 0; z-index: 2147483647;
-          display: flex; align-items: center; justify-content: center;
-          background: rgba(0,0,0,.45);
-          -moz-window-dragging: no-drag;
-          opacity: 0; transition: opacity .14s ease;
-        }
-        .zen-tidy-tabs-overlay.open { opacity: 1; }
-        .zen-tidy-tabs-modal {
-          width: 340px; max-width: calc(100vw - 32px);
-          background: ${t.bg};
-          color: ${t.text};
-          border: 1px solid ${t.border};
-          border-radius: 14px;
-          box-shadow: 0 18px 48px rgba(0,0,0,.5);
-          font: menu;
-          overflow: hidden;
-          transform: translateY(6px) scale(.985);
-          transition: transform .14s ease;
-        }
-        .zen-tidy-tabs-overlay.open .zen-tidy-tabs-modal { transform: none; }
-        .zen-tidy-tabs-modal-header {
-          display: flex; align-items: center; justify-content: space-between;
-          padding: 14px 16px 10px;
-        }
-        .zen-tidy-tabs-modal-title { font-size: 14px; font-weight: 600; }
-        .zen-tidy-tabs-modal-close {
-          all: unset; cursor: pointer; color: ${t.muted};
-          width: 22px; height: 22px; border-radius: 6px; text-align: center;
-        }
-        .zen-tidy-tabs-modal-close:hover { background: ${t.elevated}; color: ${t.text}; }
-        .zen-tidy-tabs-modal-body { padding: 4px 16px 8px; display: flex; flex-direction: column; gap: 14px; }
-        .zen-tidy-tabs-modal-footer {
-          display: flex; align-items: center; gap: 8px;
-          padding: 12px 16px 16px;
-        }
-        .zen-tidy-tabs-spacer { flex: 1; }
-
-        .zen-tidy-tabs-field { display: flex; flex-direction: column; gap: 6px; }
-        .zen-tidy-tabs-label { font-size: 11px; color: ${t.muted}; font-weight: 600; }
-        .zen-tidy-tabs-input {
-          all: unset; box-sizing: border-box; width: 100%;
-          padding: 8px 10px; font-size: 13px;
-          color: ${t.text};
-          background: ${t.elevated};
-          border: 1px solid ${t.border}; border-radius: 9px;
-        }
-        .zen-tidy-tabs-input:focus {
-          border-color: ${t.accent};
-        }
-
-        /* ---- Segmented control ---- */
-        .zen-tidy-tabs-segment {
-          display: inline-flex; flex-wrap: wrap; padding: 3px; gap: 3px;
-          background: ${t.elevated}; border: 1px solid ${t.border};
-          border-radius: 10px;
-        }
-        .zen-tidy-tabs-seg {
-          all: unset; cursor: pointer; padding: 5px 12px; font-size: 12px;
-          color: ${t.muted}; border-radius: 7px; text-align: center;
-        }
-        .zen-tidy-tabs-seg.active { background: ${t.accent}; color: #fff; }
-
-        .zen-tidy-tabs-hint { margin: 2px 0 0; font-size: 11px; color: ${t.muted}; }
-        .zen-tidy-tabs-link { color: ${t.accent}; cursor: pointer; text-decoration: underline; }
-
-        /* ---- Buttons ---- */
-        .zen-tidy-tabs-btn {
-          all: unset; cursor: pointer; padding: 7px 14px; font-size: 13px; font-weight: 600;
-          border-radius: 9px; color: ${t.text}; background: ${t.elevated};
-          border: 1px solid ${t.border}; text-align: center;
-        }
-        .zen-tidy-tabs-btn:hover { filter: brightness(1.12); }
-        .zen-tidy-tabs-btn.primary { background: ${t.accent}; border-color: transparent; color: #fff; }
-        .zen-tidy-tabs-btn.ghost { background: transparent; }
-
-        /* ---- Inline group rename ---- */
-        /* startInline() copies the badge's own font, color, background, padding
-           and shape onto the input so the rename happens in place. Keep this
-           rule minimal so it can't fight those copied inline styles. */
-        .zen-tidy-tabs-inline-input {
-          all: unset;
-          box-sizing: border-box;
-          min-width: 0; max-width: 100%;
-          font: inherit;
-          cursor: text;
-          caret-color: ${t.accent};
-        }
-
-        /* BADGE-7: while renaming, stop Zen's empty sidebar (a window-drag
-           region) from swallowing the mouse press, so a single click there
-           still ends the inline edit instead of dragging the window. */
-        :root.zen-tidy-tabs-editing .zen-workspace-empty-space {
-          -moz-window-dragging: no-drag;
-        }
-
-        ${styles.labelStyleCss()}
-      `;
-      (doc.head || doc.documentElement).appendChild(style);
-      Log.styles.debug(`Stylesheet injected (#${CONFIG.ui.styleId}, labelStyle: ${prefs.labelStyle()}).`);
-    },
-  };
-
-  // ============================================================================
-  // Orchestration
-  // ============================================================================
-  const orchestrator = {
-    running: false,
-
-    notify(message, isError = false) {
-      (isError ? Log.tidy.error : Log.tidy.info)(message);
-      try {
-        const box = gBrowser.getNotificationBox();
-        const appended = box.appendNotification(
-          CONFIG.ui.notificationValue,
-          {
-            label: "Zen Tidy Tabs: " + message,
-            priority: isError ? box.PRIORITY_WARNING_HIGH : box.PRIORITY_INFO_LOW,
-          },
-          []
-        );
-        // Auto-dismiss only this specific notification element, so a stale
-        // timer can never remove a later notification. (TIDY-14)
-        Promise.resolve(appended).then((note) => {
-          if (!note) return;
-          setTimeout(() => box.removeNotification(note), CONFIG.timing.notifyDurationMs);
-        });
-      } catch {
-        /* notification box unavailable — the console log above already fired */
-      }
-    },
-
-    async runTidy() {
-      if (orchestrator.running) {
-        Log.tidy.debug("Ignoring Tidy request: a tidy run is already in progress.");
-        return;
-      }
-
-      const apiKey = prefs.apiKey();
-      if (!apiKey) {
-        Log.tidy.warn("Tidy aborted: no OpenRouter API key configured.");
-        orchestrator.notify("Set your key in about:config → " + CONFIG.prefs.apiKey, true);
-        return;
-      }
-
-      // Re-tidy considers the entire workspace, not just new tabs.
-      const sourceTabs = tabs.collect(true);
-      if (sourceTabs.length < CONFIG.grouping.minTabs) {
-        Log.tidy.warn(`Tidy aborted: only ${sourceTabs.length} eligible tab(s), need at least ${CONFIG.grouping.minTabs}.`);
-        orchestrator.notify(`Need at least ${CONFIG.grouping.minTabs} tabs to tidy.`, true);
-        return;
-      }
-
-      orchestrator.running = true;
-      control.setBusy(true);
-      try {
-        Log.tidy.info(`Starting tidy of ${sourceTabs.length} tab(s) (model: ${prefs.model()}, urlMode: ${prefs.urlMode()}).`);
-        const response = await ai.request(tabs.snapshot(sourceTabs), apiKey, prefs.model());
-        const plan = ai.parseGroups(ai.extractText(response), sourceTabs);
-        Log.tidy.info("Grouping plan:", plan.map((g) => `${g.name}(${g.tabs.length})`).join(", "));
-
-        groups.apply(plan);
-        groups.scheduleEmptyCheck();
-        Log.tidy.info(`Tidy complete: sorted ${sourceTabs.length} tab(s) into ${plan.length} group(s).`);
-        orchestrator.notify(`Sorted ${sourceTabs.length} tabs into ${plan.length} groups.`);
-      } catch (e) {
-        Log.tidy.error("Tidy run failed.", e);
-        orchestrator.notify("failed: " + (e.message || e), true);
-      } finally {
-        orchestrator.running = false;
-        control.setBusy(false);
-      }
-    },
-  };
-
-  // ============================================================================
-  // Diagnostics — one-shot DOM dump. Reveals what "Clear" actually is and how
-  // the sidebar is laid out, so placement can be targeted precisely. Debug-only.
-  // ============================================================================
-  const diag = {
-    pseudo(el, which) {
-      try { return win.getComputedStyle(el, which).content || ""; } catch { return ""; }
-    },
-
-    path(el, depth = 8) {
-      const parts = [];
-      let current = el;
-      for (let i = 0; current && i < depth; i++) {
-        parts.unshift(dom.describe(current));
-        current = current.parentElement;
-      }
-      return parts.join(" > ");
-    },
-
-    // Every element whose text / label / tooltip / pseudo says "clear".
-    clearCandidates() {
-      const hits = [];
-      const selector = "toolbarbutton, button, label, span, hbox, vbox, toolbaritem, div, image, [label], [tooltiptext]";
-      for (const el of doc.querySelectorAll(selector)) {
-        const text = (el.textContent || "").trim();
-        const label = el.getAttribute?.("label") || "";
-        const tip = el.getAttribute?.("tooltiptext") || "";
-        const pseudo = el.children.length ? "" : diag.pseudo(el, "::before") + diag.pseudo(el, "::after");
-        if (/clear/i.test(`${text} ${label} ${tip} ${pseudo}`)) {
-          hits.push({ el, text, label, tip, pseudo });
-        }
-      }
-      return hits;
-    },
-
-    newTabButton() {
-      return (
-        doc.getElementById("tabs-newtab-button") ||
-        doc.querySelector("[command='cmd_newNavigatorTab'], .tabs-newtab-button, #vertical-tabs-newtab-button") ||
-        [...doc.querySelectorAll("toolbarbutton, button")].find((b) =>
-          /new tab/i.test((b.getAttribute("label") || "") + " " + (b.textContent || ""))
-        ) ||
-        null
-      );
-    },
-
-    run() {
-      Log.diagnose.info("================= DOM DIAGNOSIS =================");
-
-      const selectedTab = gBrowser.selectedTab;
-      Log.diagnose.info("selectedTab:", dom.describe(selectedTab));
-      Log.diagnose.info("  ancestry:", diag.path(selectedTab));
-
-      const section = dom.activeSection();
-      Log.diagnose.info("activeSection:", dom.describe(section));
-      if (section) {
-        Log.diagnose.info("  children:", [...section.children].map((c) => dom.describe(c)).join("  |  "));
-      }
-      Log.diagnose.info("firstNormalNode:", section ? dom.describe(dom.firstNormalNode(section)) : "n/a");
-
-      Log.diagnose.info("clearControl() result:", dom.describe(dom.clearControl()));
-
-      const hits = diag.clearCandidates();
-      Log.diagnose.info("'clear' candidates found:", hits.length);
-      hits.slice(0, 12).forEach((hit, i) => {
-        Log.diagnose.info(`  [${i}] ${dom.describe(hit.el)}`);
-        Log.diagnose.info(`       text="${hit.text.slice(0, 24)}" label="${hit.label}" tip="${hit.tip}" pseudo=${JSON.stringify(hit.pseudo).slice(0, 40)}`);
-        Log.diagnose.info(`       path: ${diag.path(hit.el, 6)}`);
-      });
-
-      const newTab = diag.newTabButton();
-      Log.diagnose.info("newTab button:", dom.describe(newTab));
-      if (newTab?.parentElement) {
-        Log.diagnose.info("  newTab siblings:", [...newTab.parentElement.children].map((c) => dom.describe(c)).join("  |  "));
-        Log.diagnose.info("  newTab parent path:", diag.path(newTab.parentElement, 6));
-      }
-
-      Log.diagnose.info("================ END DIAGNOSIS =================");
-    },
-  };
-
-  // ============================================================================
-  // Init — mount the control (polling until the sidebar DOM exists), inject
-  // styles, and install the group editor + empty-group watcher.
-  // ============================================================================
-  const init = () => {
-    Log.init.info("Loading Zen Tidy Tabs…");
-    Log.init.debug("location:", (() => { try { return location.href; } catch { return "?"; } })());
-    Log.init.debug(`Environment: gBrowser.addTabGroup is ${typeof gBrowser.addTabGroup}, ${gBrowser.tabs.length} tab(s) open.`);
-
-    styles.inject();
-    editor.install();
-    groups.installEmptyWatcher();
-    if (CONFIG.debug) diag.run();
-
-    if (!control.mount()) {
-      let attempts = 0;
-      const timer = setInterval(() => {
-        if (control.mount() || ++attempts > CONFIG.timing.mountMaxAttempts) {
-          clearInterval(timer);
-          if (!doc.getElementById(CONFIG.ui.controlId)) {
-            Log.dom.warn(`Tidy control not placed after ${attempts} attempt(s); it will appear when you hover the tab separator.`);
-          }
-        }
-      }, CONFIG.timing.mountRetryMs);
-    }
-
-    // Manual controls for debugging from the Browser Console.
-    win.zenTidyTabs = {
-      run: () => orchestrator.runTidy(),
-      settings: () => ui.settings(),
-      mount: () => control.mount(),
-      diagnose: () => diag.run(),
-      injectStyles: () => styles.inject(),
-      collect: (grouped = true) => tabs.collect(grouped),
-    };
-    Log.init.info("Ready — left-click the Tidy control to organize tabs; right-click it for settings.");
-  };
-
-  init();
-})();
+  .zen-tidy-tabs-segment {
+    display: inline-flex; flex-wrap: wrap; padding: 3px; gap: 3px;
+    background: ${b.elevated}; border: 1px solid ${b.border};
+    border-radius: 10px;
+  }
+  .zen-tidy-tabs-seg {
+    all: unset; cursor: pointer; padding: 5px 12px; font-size: 12px;
+    color: ${b.muted}; border-radius: 7px; text-align: center;
+  }
+  .zen-tidy-tabs-seg.active { background: ${b.accent}; color: #fff; }
+
+  .zen-tidy-tabs-hint { margin: 2px 0 0; font-size: 11px; color: ${b.muted}; }
+  .zen-tidy-tabs-privacy-note { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: ${b.text}; }
+  .zen-tidy-tabs-link { color: ${b.accent}; cursor: pointer; text-decoration: underline; }
+
+  .zen-tidy-tabs-btn {
+    all: unset; cursor: pointer; padding: 7px 14px; font-size: 13px; font-weight: 600;
+    border-radius: 9px; color: ${b.text}; background: ${b.elevated};
+    border: 1px solid ${b.border}; text-align: center;
+  }
+  .zen-tidy-tabs-btn:hover { filter: brightness(1.12); }
+  .zen-tidy-tabs-btn.primary { background: ${b.accent}; border-color: transparent; color: #fff; }
+  .zen-tidy-tabs-btn.ghost { background: transparent; }
+
+  .${r.ui.inlineInputClass} {
+    all: unset;
+    box-sizing: border-box;
+    min-width: 0; max-width: 100%;
+    font: inherit;
+    cursor: text;
+    caret-color: ${b.accent};
+  }
+
+  /* BADGE-7: while renaming, stop Zen's empty sidebar from swallowing the mouse press */
+  :root.${r.ui.editingRootClass} .zen-workspace-empty-space {
+    -moz-window-dragging: no-drag;
+  }
+`,$t=`
+  .tab-group-label {
+    background: transparent !important;
+    color: var(--toolbox-textcolor, var(--toolbar-color, currentColor)) !important;
+    opacity: .9;
+    font-weight: 700 !important;
+    letter-spacing: .01em;
+    text-shadow: none !important;
+  }
+  .tab-group-label:hover { opacity: 1; }
+`,Je=()=>p.getElementById(r.ui.styleId),P=()=>{let e=Je()??p.createElement("style");e.id=r.ui.styleId,e.textContent=At+(v.labelStyle()==="text"?$t:""),e.isConnected||((p.head??p.documentElement).append(e),h(()=>Je()?.remove()))};var ne="https://openrouter.ai/keys",Xe={detailed:"The tab's title and address (without the query string) are sent to the AI.",compact:"The tab's title and hostname are sent to the AI.",minimal:"Only the tab's title is sent to the AI."},Ve=()=>{C(),typeof y.openTrustedLinkIn=="function"?y.openTrustedLinkIn(ne,"tab"):g.selectedTab=g.addTrustedTab(ne)},Pt=()=>{let e=u.el("a","zen-tidy-tabs-link","openrouter.ai/keys");e.href=ne,e.addEventListener("click",o=>{o.preventDefault(),Ve()}),e.addEventListener("keydown",o=>{o.key===" "&&(o.preventDefault(),Ve())});let t=u.el("p","zen-tidy-tabs-hint");return t.append("Key is stored locally. Get one at ",e,"."),t},re=()=>{let{body:e,footer:t}=Ye("Zen Tidy Tabs Settings"),o=u.input(v.apiKey(),{type:"password",placeholder:"sk-or-v1-..."}),n=u.input(v.customModel(),{placeholder:r.api.defaultModel}),s=u.segmented([["filled","Colored"],["text","Text only"]],v.labelStyle()),a=u.el("p","zen-tidy-tabs-privacy-note",Xe[v.urlMode()]),i=u.segmented([["detailed","Detailed"],["compact","Compact"],["minimal","Minimal"]],v.urlMode(),d=>{a.textContent=Xe[d]});e.append(u.field("OpenRouter API key",o),u.field("Model",n),u.field("Group labels",s.el),u.field("Tab info sent to AI",i.el),a,Pt());let l=()=>{v.save({apiKey:o.value.trim(),model:n.value.trim(),labelStyle:s.value(),urlMode:i.value()}),c.user.info("Settings saved."),P(),C(),M("Settings saved.")};t.append(u.el("div","zen-tidy-tabs-spacer"),u.button("Cancel","ghost",C),u.button("Save settings","primary",l)),o.focus()};be();P();qe();ke();Re({onTidy:te,onSettings:re});y.zenTidyTabs={run:te,settings:re,mount:A,diagnose:q,injectStyles:P,collect:(e=!0)=>j({includeGrouped:e})};r.debug&&q();c.init.info("Ready — left-click the Tidy control to organize tabs; right-click it for settings.");})();

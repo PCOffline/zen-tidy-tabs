@@ -1,42 +1,42 @@
-// Selectors / identifiers mirrored from ../../index.uc.js (CONFIG.ui + the markup
-// created by `modal`, `ui`, `control`, and `editor`). Keep this in sync with the
-// script if those names ever change.
+/**
+ * Names the script and the suite must agree on. Deliberately written out, not
+ * imported from src/config.ts: a rename that would break a user's userChrome
+ * styles should break a test.
+ */
 export const selectors = {
-  // control.build()
-  buttonId: "zen-tidy-tabs-button",
+  controlId: "zen-tidy-tabs-button",
   styleId: "zen-tidy-tabs-style",
+  notificationValue: "zen-tidy-tabs-msg",
 
-  // modal.open()
   overlayId: "zen-tidy-tabs-overlay",
   modal: ".zen-tidy-tabs-modal",
   modalTitle: ".zen-tidy-tabs-modal-title",
-  modalBody: ".zen-tidy-tabs-modal-body",
+  modalClose: ".zen-tidy-tabs-modal-close",
   modalFooter: ".zen-tidy-tabs-modal-footer",
+  apiKeyInput: ".zen-tidy-tabs-modal-body .zen-tidy-tabs-input[type=password]",
+  modelInput:
+    ".zen-tidy-tabs-modal-body .zen-tidy-tabs-input:not([type=password])",
+  segment: ".zen-tidy-tabs-seg",
+  privacyNote: ".zen-tidy-tabs-privacy-note",
+  link: ".zen-tidy-tabs-link",
+  primaryButton: ".zen-tidy-tabs-btn.primary",
+  ghostButton: ".zen-tidy-tabs-btn.ghost",
 
-  // mk.input / mk.button / ui.segmentedControl
-  input: ".zen-tidy-tabs-input",
-  btnPrimary: ".zen-tidy-tabs-btn.primary",
-  segButton: ".zen-tidy-tabs-seg",
-
-  // editor.startInline()
-  inlineEditingClass: "zen-tidy-tabs-inline-editing",
   inlineInput: ".zen-tidy-tabs-inline-input",
+  editingLabelClass: "zen-tidy-tabs-inline-editing",
+  editingRootClass: "zen-tidy-tabs-editing",
 
-  // native Zen tab groups
-  groupLabel: ".tab-group-label",
-
-  // Zen's native "Clear unpinned tabs" control (CONTROL-6: the Tidy twin must NOT
-  // copy this class) and the per-workspace container element (CONTROL-7).
-  clearControlClass: "zen-workspace-close-unpinned-tabs-button",
-  workspaceEl: "zen-workspace",
-
-  // prefs (CONFIG.prefs)
   prefs: {
     apiKey: "zen-tidy-tabs.apikey",
     model: "zen-tidy-tabs.model",
     labelStyle: "zen-tidy-tabs.labelstyle",
     urlMode: "zen-tidy-tabs.urlmode",
   },
+
+  // Zen's own
+  groupLabel: ".tab-group-label",
+  clearControlClass: "zen-workspace-close-unpinned-tabs-button",
 } as const;
 
-export type Selectors = typeof selectors;
+export const groupSelector = (label: string): string =>
+  `tab-group[label=${JSON.stringify(label)}]`;

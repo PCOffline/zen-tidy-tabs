@@ -2,10 +2,9 @@
 
 Releases are cut with [`release-it`](https://github.com/release-it/release-it),
 driven from the root `package.json`. The version in `package.json` is the source
-of truth; on every release a hook syncs it into the two places the script is
-actually consumed:
+of truth; on every release a hook carries it into the two files that users' loaders read:
 
-- the `@version` line of the `index.uc.js` UserScript header, and
+- the `@version` line of `index.uc.js`, by rebuilding it, and
 - the `version` field of `theme.json` (Sine reads this to offer auto-updates).
 
 ## One-time setup
@@ -50,7 +49,7 @@ npm run release -- minor --preRelease=beta    # 1.2.3 -> 1.3.0-beta.0
 `release-it` then:
 
 1. bumps `package.json`,
-2. runs `scripts/set-version.mjs` to sync `index.uc.js` and `theme.json`,
+2. runs `scripts/set-version.mjs` to rebuild `index.uc.js` and update `theme.json`,
 3. commits `Release vX.Y.Z` and creates an annotated `vX.Y.Z` tag,
 4. pushes, and
 5. creates the GitHub Release with auto-generated notes and `index.uc.js` +
@@ -82,8 +81,8 @@ fall under "Other changes".
 
 - [`.release-it.json`](../.release-it.json) — release-it config (commit/tag
   format, GitHub release + assets, the `after:bump` hook).
-- [`scripts/set-version.mjs`](../scripts/set-version.mjs) — the hook that writes
-  the version into `index.uc.js` and `theme.json` and stages them.
+- [`scripts/set-version.mjs`](../scripts/set-version.mjs) — the hook that rebuilds
+  `index.uc.js`, writes the version into `theme.json`, and stages both.
 
 > Releases run locally. If you'd prefer a CI-triggered pipeline (a
 > `workflow_dispatch` button in the Actions tab that runs `release-it`), that

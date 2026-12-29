@@ -1,21 +1,26 @@
 name: Tests
 
+# The browser suite is heavy, so it runs only when something it covers changes.
 on:
+  # No branch filter: a pull request stacked on another branch is tested too.
   pull_request:
-    branches: [main]
-    # Only run the (heavy) browser suite when something it covers changes.
     paths:
       - "index.uc.js"
+      - "src/**"
+      - "types/**"
       - "tests/**"
+      - "!tests/unit/**"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/tests.yml"
   push:
     branches: [main]
-    # Only run the (heavy) browser suite when something it covers changes.
     paths:
       - "index.uc.js"
+      - "src/**"
+      - "types/**"
       - "tests/**"
+      - "!tests/unit/**"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/tests.yml"
@@ -163,5 +168,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-${{ matrix.os }}
-          path: tests/playwright-report/
+          path: playwright-report/
           retention-days: 7

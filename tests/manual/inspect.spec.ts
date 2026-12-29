@@ -12,23 +12,15 @@ import { test } from "../src/fixtures";
 test("[manual] open Zen for inspection", async ({ zen }) => {
   test.setTimeout(0); // never time out; the session lives until you Ctrl+C
 
-  await zen.reset();
-  await zen.openTabs(5, "Inspect ");
-  await zen.createGroup("Sample Group", "blue", 2);
+  await zen.tabs.open(5, "Inspect ");
+  await zen.groups.create("Sample Group", "blue", 2);
 
   const realKey = process.env.ZEN_TIDY_API_KEY;
   if (realKey) {
-    await zen.exec(
-      (key: string, value: string) => {
-        Services.prefs.setStringPref(key, value);
-        return true;
-      },
-      "zen-tidy-tabs.apikey",
-      realKey,
-    );
+    await zen.prefs.write("apiKey", realKey);
   } else {
     // Canned grouping so the Tidy button actually sorts tabs into groups.
-    await zen.installFetchStub({
+    await zen.model.replyWith({
       groups: [
         { name: "Research", tabs: [0, 1, 2] },
         { name: "Reading", tabs: [3, 4] },

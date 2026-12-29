@@ -1,62 +1,76 @@
 import { expect, test } from "../src/fixtures";
+import type { ZenDriver } from "../src/zen-driver";
 
-// CONTROL-7: the Tidy control follows the active workspace. The bug was that it
-// only ever appeared in the first workspace; switching workspaces left it
-// missing. These tests create a second workspace, switch to it, and assert the
-// single Tidy control is present in whichever workspace is active.
+/** Start a tidy of four tabs that waits for `model.release()`. */
+const startHeldRun = async (zen: ZenDriver): Promise<void> => {
+  await zen.tabs.open(4);
+  await zen.model.replyWith(
+    { groups: [{ name: "Anything", tabs: [0, 1, 2, 3] }] },
+    { hold: true },
+  );
+  await zen.control.click();
+  await zen.model.waitForCall();
+};
+
 test.describe("Tidy control across workspaces", () => {
+  let home = "";
+  let away = "";
+
   test.beforeEach(async ({ zen }) => {
-    await zen.reset();
+    home = await zen.workspaces.activeId();
   });
 
+  test.afterEach(async ({ zen }) => {
+    await zen.model.restore();
+    await zen.workspaces.switchTo(home);
+    if (away) {
+      await zen.workspaces.remove(away);
+      away = "";
+    }
+  });
+
+  // CONTROL-7
   test("the tidy control follows the active workspace", async ({ zen }) => {
-    if (!(await zen.workspacesAvailable())) {
-      console.warn(
-        "Zen workspace API unavailable in this build — skipping CONTROL-7.",
-      );
-      return;
-    }
+    await zen.tabs.open(3);
+    await zen.control.waitInActiveWorkspace();
 
-    // Some content so the sidebar (and any Clear control) renders normally.
-    await zen.openTabs(3);
-    await zen.waitForButton();
-    await zen.waitForButtonInActiveWorkspace();
+    away = await zen.workspaces.create("Away");
+    expect(await zen.workspaces.activeId()).toBe(away);
+    await zen.control.waitInActiveWorkspace();
 
-    const original = await zen.activeWorkspaceId();
-    let created: string | null = null;
-    try {
-      // Creating a workspace auto-switches to it.
-      created = await zen.createWorkspace("Tidy Tabs Test Space");
-      expect(
-        await zen.activeWorkspaceId(),
-        "creating a workspace switches to it",
-      ).toBe(created);
+    await zen.workspaces.switchTo(home);
+    expect(await zen.workspaces.activeId()).toBe(home);
+    await zen.control.waitInActiveWorkspace();
+  });
 
-      // The control must (re)appear in the newly active workspace.
-      await zen.waitForButtonInActiveWorkspace();
-      expect(
-        await zen.buttonInActiveWorkspace(),
-        "Tidy control is present in the second workspace",
-      ).toBe(true);
+  // CONTROL-4
+  test("the control stays busy when it moves to another workspace", async ({
+    zen,
+  }) => {
+    await startHeldRun(zen);
+    away = await zen.workspaces.create("Away");
+    await zen.control.waitInActiveWorkspace();
 
-      // Switching back must also keep it present in the original workspace.
-      await zen.switchWorkspace(original);
-      expect(
-        await zen.activeWorkspaceId(),
-        "switched back to the original workspace",
-      ).toBe(original);
-      await zen.waitForButtonInActiveWorkspace();
-      expect(
-        await zen.buttonInActiveWorkspace(),
-        "Tidy control is present again in the original workspace",
-      ).toBe(true);
-    } finally {
-      if (created) {
-        if ((await zen.activeWorkspaceId()) !== original) {
-          await zen.switchWorkspace(original);
-        }
-        await zen.removeWorkspace(created);
-      }
-    }
+    expect((await zen.control.busyState()).label).toBe("↻ Tidying…");
+
+    await zen.model.release();
+    await zen.waitForOutcome();
+    expect(await zen.control.busyState()).toEqual({
+      label: "🧹 Tidy",
+      pointerEvents: "",
+    });
+  });
+
+  // TIDY-10
+  test("a run whose workspace was left fails truthfully", async ({ zen }) => {
+    await startHeldRun(zen);
+    away = await zen.workspaces.create("Away");
+    await zen.model.release();
+
+    expect(await zen.waitForOutcome()).toContain("Tidy failed");
+    expect(await zen.notifications.isError()).toBe(true);
+
+    await zen.workspaces.switchTo(home);
+    expect(await zen.groups.labels()).toEqual([]);
   });
 });

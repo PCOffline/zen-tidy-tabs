@@ -2,8 +2,8 @@
 
 [![Tests](https://github.com/PCOffline/zen-tidy-tabs/actions/workflows/tests.yml/badge.svg)](https://github.com/PCOffline/zen-tidy-tabs/actions/workflows/tests.yml)
 [![Quality](https://github.com/PCOffline/zen-tidy-tabs/actions/workflows/quality.yml/badge.svg)](https://github.com/PCOffline/zen-tidy-tabs/actions/workflows/quality.yml)
-[![Zen Browser](https://img.shields.io/badge/Zen%20Browser-1.20.x-f76f53)](https://zen-browser.app/)
-[![Firefox core](https://img.shields.io/badge/Firefox%20core-151-ff7139?logo=firefox-browser&logoColor=white)](https://www.mozilla.org/firefox/)
+[![Zen Browser](https://img.shields.io/badge/Zen%20Browser-1.28-f76f53)](https://zen-browser.app/)
+[![Firefox core](https://img.shields.io/badge/Firefox%20core-162-ff7139?logo=firefox-browser&logoColor=white)](https://www.mozilla.org/firefox/)
 
 Arc-style, AI-powered tab tidying built into [Zen Browser](https://zen-browser.app/)'s
 native sidebar. Organise your tabs by categories in the press of a button.
@@ -26,13 +26,13 @@ native sidebar. Organise your tabs by categories in the press of a button.
   reorganized. Emptied groups dissolve automatically.
 - **Rename & recolor** — left-click a group label to rename it inline; right-click
   it for more group options like renaming and recoloring.
-- **Privacy-aware** — query strings are never sent to the model, and you choose how
-  much of each tab is shared (title only, title + domain, or title + URL).
+- **Privacy-aware** — query strings and URL fragments are never sent to the model,
+  and you choose how much of each tab is shared (title only, title + domain, or
+  title + URL).
 
 ## Requirements
 
-- [Zen Browser](https://zen-browser.app/) (developed against Zen 1.20.x / Firefox
-  151 core).
+- [Zen Browser](https://zen-browser.app/) (tested on Zen 1.28 / Firefox 162 core).
 - A userChrome.js loader — [Sine](https://github.com/CosmoCreeper/Sine)
   (recommended) or [fx-autoconfig](https://github.com/MrOtherGuy/fx-autoconfig).
 - An [OpenRouter](https://openrouter.ai/) API key.
@@ -68,8 +68,8 @@ control). The same options are also exposed as `about:config` preferences:
 |---|---|---|---|
 | `zen-tidy-tabs.apikey` | String | `sk-or-v1-...` | Your OpenRouter API key. |
 | `zen-tidy-tabs.model` | String | model slug | Model to use. Defaults to `openai/gpt-4o-mini`. |
-| `zen-tidy-tabs.urlmode` | String | `detailed` \| `compact` \| `minimal` | How much of each tab is sent to the model. `detailed` = title + URL, `compact` = title + domain, `minimal` = title only. Default: `detailed`. Query strings are never sent. |
-| `zen-tidy-tabs.labelstyle` | String | `filled` \| `text` | Visual style of group labels. |
+| `zen-tidy-tabs.urlmode` | String | `detailed` \| `compact` \| `minimal` | How much of each tab is sent to the model. `detailed` = title + URL (scheme + host + path), `compact` = title + domain, `minimal` = title only. Default: `detailed`. Query strings and fragments are never sent. |
+| `zen-tidy-tabs.labelstyle` | String | `filled` \| `text` | Visual style of group labels. Default: `filled`. |
 
 **Choosing a model:** avoid `openrouter/free` and reasoning-style models — they
 often return empty content. Use a concrete instruct model. Good options include
@@ -106,6 +106,20 @@ Issues and pull requests are welcome at
 reporting a bug, please include your Zen version, the model you're using, and any
 relevant output from the Browser Console (lines are prefixed with
 `[Zen Tidy Tabs]`).
+
+The source is TypeScript in `src/`; `index.uc.js` is built from it and committed, because
+that is the file loaders install.
+
+```sh
+npm ci
+npm run check    # lint, typecheck, unit tests, build
+```
+
+- **[docs/SPEC.md](./docs/SPEC.md)** — what the product does. Changes start here.
+- **[docs/testing.md](./docs/testing.md)** — running the unit tests and the tests in a real
+  Zen.
+- **[AGENTS.md](./AGENTS.md)** — the source layout and its traps, for people and coding
+  agents.
 
 ## Disclaimer
 
