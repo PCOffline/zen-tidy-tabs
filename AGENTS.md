@@ -47,7 +47,8 @@ this table; an import cycle is a lint error.
 - **Pure modules stay pure.** Those four, `openrouter.ts` and what they import run in Node.
   Importing `env.ts` from one, at any depth, breaks the unit tests; `import type` is fine.
 - **Clean up what outlives a call.** Users re-evaluate the script in a live window, so every
-  listener, observer, timer and injected node needs an `onTeardown` (RELOAD-1).
+  listener, observer, timer and injected node needs an `onTeardown` (RELOAD-1). After an
+  `await`, check `isCurrentLoad()` before touching the sidebar (RELOAD-2).
 - **`gBrowser.tabs` lists the active workspace only.** Tabs seem to vanish when the user
   switches workspace during a run.
 - **Don't call `gBrowser.removeTabGroup`.** It closes the native panel, whichever group it is

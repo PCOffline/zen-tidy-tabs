@@ -24,6 +24,10 @@ const teardown = (): void => {
   }
 };
 
+/** False once the script has been evaluated again in this window (RELOAD-2). */
+export const isCurrentLoad = (): boolean =>
+  win.__zenTidyTabsTeardown === teardown;
+
 /** Tear down the previous load, if any, and take its place. */
 export const beginLoad = (): void => {
   win.__zenTidyTabsTeardown?.();

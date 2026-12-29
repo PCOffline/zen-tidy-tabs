@@ -56,6 +56,11 @@ export class ModelStub {
     await this.chrome.exec(() => window.__zenTidyTabsModel?.release());
   }
 
+  /** Let only the oldest held reply through. */
+  async releaseFirst(): Promise<void> {
+    await this.chrome.exec(() => window.__zenTidyTabsModel?.releaseFirst());
+  }
+
   /** Release anything held and put the real `fetch` back. */
   async restore(): Promise<void> {
     await this.chrome.exec(() => {
@@ -74,10 +79,10 @@ export class ModelStub {
     );
   }
 
-  async waitForCall(): Promise<void> {
+  async waitForCall(count = 1): Promise<void> {
     await this.chrome.waitUntil(
-      async () => (await this.callCount()) > 0,
-      "the model was never called",
+      async () => (await this.callCount()) >= count,
+      `the model was not called ${count} time(s)`,
       15_000,
     );
   }
@@ -110,20 +115,25 @@ export class ModelStub {
     await this.restore();
     await this.chrome.exec(
       (replyStatus: number, replyBody: string, isHeld: boolean) => {
-        const { promise: gate, resolve: release } =
-          Promise.withResolvers<void>();
-        if (!isHeld) {
-          release();
-        }
         const requests: string[] = [];
+        const held: (() => void)[] = [];
+        let isHolding = isHeld;
         window.__zenTidyTabsModel = {
           originalFetch: window.fetch,
           requests,
-          release,
+          releaseFirst: () => held.shift()?.(),
+          release: () => {
+            isHolding = false;
+            for (const letThrough of held.splice(0)) {
+              letThrough();
+            }
+          },
         };
         window.fetch = async (_url, init) => {
           requests.push(String(init?.body));
-          await gate;
+          if (isHolding) {
+            await new Promise<void>((resolve) => held.push(resolve));
+          }
           return new Response(replyBody, { status: replyStatus });
         };
       },

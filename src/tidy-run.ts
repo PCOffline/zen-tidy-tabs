@@ -1,5 +1,6 @@
 import { CONFIG } from "./config.ts";
 import { applyPlan, sweepEmptyGroupsSoon } from "./groups.ts";
+import { isCurrentLoad } from "./lifecycle.ts";
 import { Log } from "./logger.ts";
 import { notify } from "./notify.ts";
 import { complete } from "./openrouter.ts";
@@ -28,6 +29,9 @@ const tidy = async (tabs: ZenTab[], apiKey: string): Promise<void> => {
     schema: PLAN_SCHEMA,
     maxTokens: tokenBudget(tabs.length),
   });
+  if (!isCurrentLoad()) {
+    throw new Error("the script was reloaded during the run.");
+  }
   const plan = parsePlan(reply, tabs);
   Log.tidy.info(
     "Grouping plan:",
@@ -82,6 +86,8 @@ export const runTidy = async (): Promise<void> => {
     notify(`Tidy failed: ${reason}`, { isError: true });
   } finally {
     running = false;
-    setBusy(false);
+    if (isCurrentLoad()) {
+      setBusy(false);
+    }
   }
 };

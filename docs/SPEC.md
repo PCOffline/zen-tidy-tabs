@@ -165,7 +165,7 @@ Terms are defined in [`CONTEXT.md`](../CONTEXT.md).
 
 - **TIDY-12** — A re-tidy reconsiders the *whole* active workspace, **including
   already-grouped tabs** (`collect(includeGrouped)`), so existing groups can be reorganised
-  rather than left untouched. Status readouts collect ungrouped tabs only.
+  rather than left untouched.
   _Verified by: `snapshot.spec.ts › describes each eligible tab, with its group when it has one` and
   `tidying.spec.ts › re-tidying never paints the old groups beneath the new ones`._
 
@@ -256,9 +256,9 @@ Terms are defined in [`CONTEXT.md`](../CONTEXT.md).
   _Verified by: `plan.test.ts › throws when the reply assigns no tab to any group` and
   `tidy-run.spec.ts › a reply without usable groups fails and changes nothing`._
 
-- **TIDY-23** — **A run always ends.** The whole exchange with the model, from sending the
-  request to receiving the last byte of the reply, has one deadline of 90 seconds. A run that
-  passes it fails with a message that says so.
+- **TIDY-23** — **A run always ends.** Each request to the model has 90 seconds, from sending it
+  to receiving the last byte of the reply. A run whose request passes that fails with a
+  message that says so.
   _Verified by: `openrouter.test.ts › times out while waiting for the reply` and
   `› times out when the reply stalls halfway`._
 
@@ -394,8 +394,8 @@ Terms are defined in [`CONTEXT.md`](../CONTEXT.md).
 - **SETTINGS-6** — **The privacy note follows the selection.** Directly below the
   **Tab info sent to AI** control, a single, easy-to-read note states what the *currently
   selected* mode sends to the AI, and updates immediately when the selection changes:
-  `Detailed` → the tab's title and its address without the query string; `Compact` → the tab's title and hostname;
-  `Minimal` → only the tab's title. Only the active mode's note is shown.
+  `Detailed` → the tab's title and its address without the query string; `Compact` → the
+  tab's title and hostname; `Minimal` → only the tab's title. Only the active mode's note is shown.
   _Verified by: `settings.spec.ts › the privacy note reflects the selected url mode`._
 
 ---
@@ -456,10 +456,14 @@ All four preferences round-trip through the modal (SETTINGS-3, SETTINGS-4).
   everything it left there: its listeners, observers and timers, its Tidy control, an open
   settings modal, and an open inline rename (the `<input>`, the hidden native label, and the
   `:root.zen-tidy-tabs-editing` window-drag override from BADGE-7). Exactly one of each then
-  runs, against the current load.
+  runs, against the current load. A notification already showing still dismisses itself.
   _Verified by: `reeval.spec.ts › re-evaluating the script clears a stray inline rename`,
   `› re-evaluating the script replaces the control`, and
   `› re-evaluating the script closes the settings modal`._
+
+- **RELOAD-2** — **A run doesn't outlive its load.** If the script is re-evaluated while a run
+  waits for the model, that run fails without touching any tab, group, or the new control.
+  _Verified by: `reeval.spec.ts › re-evaluating the script abandons a run in progress`._
 
 ---
 

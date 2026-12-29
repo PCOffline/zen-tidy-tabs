@@ -8,6 +8,7 @@ interface Window {
     /** Bodies of the requests made so far. */
     requests: string[];
     release: () => void;
+    releaseFirst: () => void;
   };
   /** Set by GroupsPage.watchForFlicker. */
   __zenTidyTabsFlicker?: {

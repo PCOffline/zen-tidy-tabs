@@ -52,7 +52,7 @@ const removeGroup = (group: ZenTabGroup): void => {
 };
 
 /**
- * Remove a group while keeping its tabs open. Resolves to how many tabs were
+ * Remove a group while keeping its tabs open. Returns how many tabs were
  * detached; a group that refuses to let go of a tab is left standing.
  */
 export const dissolveGroup = (group: ZenTabGroup): number => {
@@ -193,6 +193,14 @@ const removeEmptyGroups = (): void => {
   }
 };
 
+let sweeps: ReturnType<typeof setTimeout>[] = [];
+
+const cancelSweeps = (): void => {
+  for (const timer of sweeps) {
+    clearTimeout(timer);
+  }
+};
+
 /**
  * Sweep a few times shortly after a tidy: Zen settles emptied groups
  * asynchronously.
@@ -200,9 +208,10 @@ const removeEmptyGroups = (): void => {
 export const sweepEmptyGroupsSoon = (): void => {
   const { emptyCheckDelayMs, emptyCheckIntervalMs, emptyCheckMaxTries } =
     CONFIG.timing;
-  for (let i = 0; i < emptyCheckMaxTries; i++) {
-    setTimeout(removeEmptyGroups, emptyCheckDelayMs + i * emptyCheckIntervalMs);
-  }
+  cancelSweeps();
+  sweeps = Array.from({ length: emptyCheckMaxTries }, (_, i) =>
+    setTimeout(removeEmptyGroups, emptyCheckDelayMs + i * emptyCheckIntervalMs),
+  );
 };
 
 /** Dissolve groups as they empty out, however that happens. */
@@ -221,5 +230,6 @@ export const watchForEmptyGroups = (): void => {
   onTeardown(() => {
     observer.disconnect();
     clearTimeout(pending);
+    cancelSweeps();
   });
 };

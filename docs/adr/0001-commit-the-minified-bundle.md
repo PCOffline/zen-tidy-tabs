@@ -2,8 +2,7 @@
 
 Script loaders install `index.uc.js` straight from this repository, so the generated bundle
 has to be in the tree. The pre-commit hook rebuilds it and CI rejects a stale one. It is
-minified at the owner's choice: users who want to read what they install read `src/`, and a
-diff of the bundle isn't meant to be reviewed.
+minified, so read and review `src/`, never the bundle or its diff.
 
 ## Consequences
 
