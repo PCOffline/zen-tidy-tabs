@@ -90,9 +90,6 @@ export class ZenDriver {
     // Force a brand-new instance on its own (Selenium-managed) profile so we
     // never touch the user's real profile or attach to a running Zen.
     options.addArguments("-no-remote");
-    // Required by recent Marionette to allow chrome-context system access
-    // (driver.setContext(CHROME) + privileged executeScript).
-    options.addArguments("-remote-allow-system-access");
     if (process.env.ZEN_HEADLESS === "1") {
       // NOTE: headless Firefox still exposes the chrome DOM, but elements report
       // as not-displayed, so real clicks fail. Helpers fall back to dispatched
@@ -118,6 +115,10 @@ export class ZenDriver {
     // ServiceBuilder, which bypasses Selenium Manager entirely.
     const geckodriverPath = await resolveGeckodriver();
     const service = new firefox.ServiceBuilder(geckodriverPath);
+    // Chrome-context access (setContext(CHROME) + privileged executeScript) has
+    // to be granted on geckodriver itself; geckodriver >= 0.37 rejects the
+    // equivalent Firefox argument when it arrives via capabilities.
+    service.addArguments("--allow-system-access");
 
     const driver = (await new Builder()
       .forBrowser("firefox")
@@ -344,16 +345,29 @@ export class ZenDriver {
   async rightClickButton(): Promise<InteractionKind> {
     await this.waitForButton();
     const el = await this.byId(S.buttonId);
-    // Native context-click works headed against content, but Marionette's
-    // Actions API silently no-ops against chrome XUL (headed and headless),
-    // so trust it only if the settings overlay actually opened.
+    // The control only accepts pointer input once its separator is hovered, so
+    // hover first: a press that misses it opens Zen's own toolbar context menu,
+    // which then swallows every keystroke until it is closed. Trust the native
+    // path only if the settings overlay actually opened.
     if (
-      (await this.tryNative(() => this.actions().contextClick(el).perform())) &&
+      (await this.tryNative(async () => {
+        await this.actions().move({ origin: el }).pause(50).perform();
+        await this.actions().contextClick(el).perform();
+      })) &&
       (await this.overlayAppeared())
     ) {
       return "native";
     }
     await this.exec((id: string) => {
+      // With only Zen's blank startup tab open, Zen hides the separator row, so
+      // the native press can't land and opens a toolbar context menu instead.
+      for (const menu of document.querySelectorAll<
+        Element & { state?: string; hidePopup?(): void }
+      >("menupopup")) {
+        if (menu.state === "open" || menu.state === "showing") {
+          menu.hidePopup?.();
+        }
+      }
       document
         .getElementById(id)
         ?.dispatchEvent(
