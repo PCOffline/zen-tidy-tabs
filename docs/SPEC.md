@@ -227,14 +227,28 @@ in-place HTML input the script swaps in for the badge.
 - **TIDY-20** — **Robust to malformed model output.** Plan parsing treats the model reply as
   untrusted: a single malformed group entry degrades gracefully (at worst that group is
   dropped) and never aborts the run. A group `name` that is not a string is coerced to one,
-  defaulting to `"Group"` when empty. A tab index is accepted only when it normalises to an
-  integer within range (`0 ≤ index < tab count`); a string index (`"2"`) and the same
-  numeric index (`2`) collapse to one, so each tab is still used at most once (TIDY-8), and
-  non-integer, negative, or out-of-range indices are dropped.
+  defaulting to `"Group"` when empty. A tab index is an integer, or a string of
+  digits, within range (`0 ≤ index < tab count`); `"2"` and `2` are the same index, so each
+  tab is still used at most once (TIDY-8). Anything else, including a blank string, is
+  dropped.
   _Verified by: `plan.test.ts › survives malformed entries beside a usable one`,
   `› coerces a name that isn't a string and replaces an empty one`,
   `› uses a tab only once, whether its index is a number or a string`, and
   `› ignores indices that match no tab`._
+
+- **TIDY-21** — **One group per name.** Planned groups whose names match, ignoring case and
+  surrounding space, become one group, in the place and with the name of the first. A group
+  the model itself calls **`Other`** joins the trailing `Other` of TIDY-8 and TIDY-13, so a
+  run never produces two; it neither uses nor adds to the single-tab group budget.
+  _Verified by: `plan.test.ts › merges groups that share a name` and
+  `› merges the model's own Other into the trailing one`._
+
+- **TIDY-22** — **A reply with no usable group fails the run.** When the reply is JSON but
+  assigns no tab to any group (an error object, `{}`, only malformed entries), the run
+  notifies failure and leaves every tab and group as it was, rather than folding everything
+  into `Other`.
+  _Verified by: `plan.test.ts › throws when the reply assigns no tab to any group` and
+  `tidy-run.spec.ts › a reply without usable groups fails and changes nothing`._
 
 ---
 

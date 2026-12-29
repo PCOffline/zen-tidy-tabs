@@ -26,11 +26,35 @@ const parseReply = (text: string): unknown => {
   throw new Error(`Could not parse model output: ${preview}`);
 };
 
+/** An index into the source tabs; anything unusable becomes one no tab has. */
+const toIndex = (raw: unknown): number => {
+  if (typeof raw === "string" && /^\d+$/.test(raw)) {
+    return Number(raw);
+  }
+  return typeof raw === "number" ? raw : -1;
+};
+
+/** Merge groups that share a name into the first of them (TIDY-21). */
+const mergeByName = <Tab>(
+  groups: PlannedGroup<Tab>[],
+): Map<string, PlannedGroup<Tab>> => {
+  const byName = new Map<string, PlannedGroup<Tab>>();
+  for (const { name, tabs } of groups) {
+    const key = normalizeName(name);
+    const first = byName.get(key);
+    byName.set(key, {
+      name: first?.name ?? name,
+      tabs: [...(first?.tabs ?? []), ...tabs],
+    });
+  }
+  return byName;
+};
+
 /**
  * Turn the model's reply into groups of real tabs. The reply is untrusted
  * (TIDY-20): a malformed entry costs at most that entry, every tab ends up in
  * exactly one group (TIDY-8), and surplus singletons fold into a trailing
- * "Other" (TIDY-13).
+ * "Other" (TIDY-13). Throws when nothing in the reply is usable (TIDY-22).
  */
 export const parsePlan = <Tab>(
   text: string,
@@ -43,21 +67,28 @@ export const parsePlan = <Tab>(
 
   const unclaimed = new Map(sourceTabs.entries());
   const claim = (raw: unknown): Tab[] => {
-    const index = typeof raw === "string" ? Number(raw) : (raw as number);
+    const index = toIndex(raw);
     const tab = unclaimed.get(index);
     return tab !== undefined && unclaimed.delete(index) ? [tab] : [];
   };
-  const groups = entries
-    .map((entry) => ({
-      name: String(entry?.name ?? "").trim() || "Group",
-      tabs: (Array.isArray(entry?.tabs) ? entry.tabs : []).flatMap(claim),
-    }))
-    .filter((group) => group.tabs.length > 0);
+  const groups = mergeByName(
+    entries
+      .map((entry) => ({
+        name: String(entry?.name ?? "").trim() || "Group",
+        tabs: (Array.isArray(entry?.tabs) ? entry.tabs : []).flatMap(claim),
+      }))
+      .filter((group) => group.tabs.length > 0),
+  );
+  if (groups.size === 0) {
+    throw new Error("the model's reply contained no usable groups.");
+  }
 
-  let singletonBudget = groups.filter((g) => g.tabs.length > 1).length;
+  const leftovers = groups.get(normalizeName(OTHER))?.tabs ?? [];
+  groups.delete(normalizeName(OTHER));
+  const named = [...groups.values()];
+  let singletonBudget = named.filter((g) => g.tabs.length > 1).length;
   const kept: PlannedGroup<Tab>[] = [];
-  const leftovers: Tab[] = [];
-  for (const group of groups) {
+  for (const group of named) {
     if (group.tabs.length > 1 || singletonBudget-- > 0) {
       kept.push(group);
     } else {
@@ -66,7 +97,7 @@ export const parsePlan = <Tab>(
   }
   leftovers.push(...unclaimed.values());
   if (leftovers.length > 0) {
-    Log.ai.debug(`Folding ${leftovers.length} leftover tab(s) into "Other".`);
+    Log.ai.debug(`Putting ${leftovers.length} tab(s) in "${OTHER}".`);
     kept.push({ name: OTHER, tabs: leftovers });
   }
   return kept;

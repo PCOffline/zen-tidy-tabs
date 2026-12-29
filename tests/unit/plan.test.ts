@@ -42,9 +42,45 @@ describe("parsePlan", () => {
   });
 
   test("ignores indices that match no tab", () => {
+    const junk = ["", " ", null, [], 5, -1, 1.5, "0x0", "x"];
+    assert.deepEqual(parse([{ name: "G", tabs: [1, 2, ...junk] }]), [
+      { name: "G", tabs: ["b", "c"] },
+      { name: "Other", tabs: ["a", "d", "e"] },
+    ]);
+  });
+
+  test("merges groups that share a name", () => {
     assert.deepEqual(
-      parse([{ name: "G", tabs: [0, 1, 2, 3, 4, 5, -1, 1.5, null, {}, "x"] }]),
-      [{ name: "G", tabs: TABS }],
+      parse([
+        { name: "News", tabs: [0] },
+        { name: "Work", tabs: [1, 2] },
+        { name: " news ", tabs: [3, 4] },
+      ]),
+      [
+        { name: "News", tabs: ["a", "d", "e"] },
+        { name: "Work", tabs: ["b", "c"] },
+      ],
+    );
+  });
+
+  test("merges the model's own Other into the trailing one", () => {
+    assert.deepEqual(
+      parse([
+        { name: "other", tabs: [0, 1] },
+        { name: "Pair", tabs: [2, 3] },
+      ]),
+      [
+        { name: "Pair", tabs: ["c", "d"] },
+        { name: "Other", tabs: ["a", "b", "e"] },
+      ],
+    );
+    // Two tabs in Other don't earn "Lone" a place (TIDY-13).
+    assert.deepEqual(
+      parse([
+        { name: "Lone", tabs: [0] },
+        { name: "Other", tabs: [1, 2, 3, 4] },
+      ]),
+      [{ name: "Other", tabs: ["b", "c", "d", "e", "a"] }],
     );
   });
 
@@ -91,6 +127,13 @@ describe("parsePlan", () => {
       `Sure! ${json} Done.`,
     ]) {
       assert.deepEqual(parsePlan(reply, TABS), [{ name: "G", tabs: TABS }]);
+    }
+  });
+
+  test("throws when the reply assigns no tab to any group", () => {
+    const replies = ["{}", "null", "[]", '{"error":"overloaded"}'];
+    for (const reply of [...replies, '{"groups":[{"name":"G","tabs":[9]}]}']) {
+      assert.throws(() => parsePlan(reply, TABS), /no usable groups/, reply);
     }
   });
 

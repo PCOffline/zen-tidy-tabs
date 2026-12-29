@@ -20,7 +20,12 @@ const sources = new Map(
 const titlesIn = (source: string): RegExp[] =>
   [...source.matchAll(/(?:test|describe)\(\s*(["`])(.*?)\1/gs)].map(
     ([, , title = ""]) =>
-      new RegExp(`^${title.split(/\$\{.*?\}/).map(RegExp.escape).join(".+")}$`),
+      new RegExp(
+        `^${title
+          .split(/\$\{.*?\}/)
+          .map(RegExp.escape)
+          .join(".+")}$`,
+      ),
   );
 
 // SPEC's "Verified by" lines name tests as `file › title`, and `› title` for

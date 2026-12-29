@@ -30,9 +30,12 @@ export class ModelStub {
     this.chrome = chrome;
   }
 
-  /** Answer every request with this plan. `hold` waits for {@link release}. */
+  /**
+   * Answer every request with this plan, or with JSON that isn't one. `hold`
+   * waits for {@link release}.
+   */
   async replyWith(
-    plan: GroupingPlan,
+    plan: GroupingPlan | { error: string },
     options: { hold?: boolean } = {},
   ): Promise<void> {
     const completion = {

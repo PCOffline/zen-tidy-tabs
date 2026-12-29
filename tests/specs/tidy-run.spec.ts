@@ -117,6 +117,20 @@ test.describe("Tidy run", () => {
     expect(await zen.groups.labels()).toEqual(["Good"]);
   });
 
+  // TIDY-22
+  test("a reply without usable groups fails and changes nothing", async ({
+    zen,
+  }) => {
+    await zen.groups.create("Mine", "blue", 2);
+    await zen.tabs.open(2);
+    await zen.model.replyWith({ error: "overloaded" });
+
+    expect(await zen.tidyAsStubbed()).toContain("Tidy failed");
+    expect(await zen.notifications.isError()).toBe(true);
+    expect(await zen.groups.labels()).toEqual(["Mine"]);
+    expect(await zen.groups.tabCount("Mine")).toBe(2);
+  });
+
   // TIDY-14
   test("a notification's auto-dismiss never removes a later notification", async ({
     zen,
